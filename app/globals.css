@@ -138,3 +138,13 @@ section[id], [id].anchor { scroll-margin-top: 6rem; }
   }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* ───────── Print: tickets & certificates ───────── */
+@media print {
+  @page { margin: 12mm; }
+  body:has(.print-ticket) * { visibility: hidden; }
+  body:has(.print-ticket) .print-ticket, body:has(.print-ticket) .print-ticket * { visibility: visible; }
+  body:has(.print-ticket) .print-ticket { position: absolute; inset: 0 auto auto 50%; translate: -50% 0; }
+  html, body { background: white !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
