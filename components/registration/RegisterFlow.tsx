@@ -2,18 +2,30 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useFieldArray, useForm, type FieldErrors, type UseFormRegister } from "react-hook-form";
+import { useForm, useWatch, type FieldErrors, type UseFormRegister } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, FlaskConical, KeyRound, Loader2, Mail, PartyPopper, Ticket, Users } from "lucide-react";
 import { categoryLabel, getSegment, segments } from "@/config/segments";
+import { defaultWorkflow } from "@/config/workflows";
 import { event } from "@/config/event";
-import { registrationSchema, stepFields, submitRegistration, type Registration, type SubmitResult } from "@/lib/registration";
+import { categories, registrationSchema, stepFields, stepIssues, type Registration } from "@/lib/registration";
 import { accentFg, accentHex, cn } from "@/lib/accent";
 import { SegmentArt } from "@/components/illustrations/SegmentArt";
 import { Announce } from "@/components/ui/primitives";
+import { api, ServiceError } from "@/services";
+import { useDemoStore } from "@/stores/demo-store";
+import { PhotoPicker } from "@/features/portal-core/PhotoCropper";
+import { StrengthMeter } from "@/features/portal-core/password";
+import { Confetti } from "@/features/portal-core/Confetti";
 
-const steps = ["Personal", "Participation", "Details", "Review"];
+const steps = ["Personal", "Segments", "Extras", "Account", "Review"];
+const legends = ["Who are you?", "Pick your arenas.", "A few more details.", "Set up your account.", "Review & confirm."];
+const inputBase = "h-13 w-full rounded-2xl border-[2.5px] bg-paper px-4 text-base outline-none transition focus:-translate-y-0.5 focus:shadow-hard-sm";
+
+function Err({ id, msg }: { id: string; msg?: string }) {
+  return msg ? <p id={id} role="alert" className="mt-1.5 flex items-center gap-1 text-sm font-semibold text-[#B42318]"><AlertTriangle className="size-4" />{msg}</p> : null;
+}
 
 function Field({ label, name, register, errors, type = "text", autoComplete, placeholder, optional }: {
   label: string; name: keyof Registration; register: UseFormRegister<Registration>; errors: FieldErrors<Registration>;
@@ -23,86 +35,98 @@ function Field({ label, name, register, errors, type = "text", autoComplete, pla
   return (
     <div>
       <label htmlFor={name} className="mono-label mb-1.5 block">{label}{optional && <span className="text-ink/50"> · optional</span>}</label>
-      <input
-        id={name}
-        type={type}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        aria-invalid={!!err}
-        aria-describedby={err ? `${name}-err` : undefined}
-        {...register(name)}
-        className={cn("h-13 w-full rounded-2xl border-[2.5px] bg-paper px-4 text-base outline-none transition focus:-translate-y-0.5 focus:shadow-hard-sm", err ? "border-coral" : "border-ink")}
-      />
-      {err && <p id={`${name}-err`} className="mt-1.5 flex items-center gap-1 text-sm font-semibold text-[#B42318]"><AlertTriangle className="size-4" />{err}</p>}
+      <input id={name} type={type} autoComplete={autoComplete} placeholder={placeholder} aria-invalid={!!err} aria-describedby={err ? `${name}-err` : undefined} {...register(name)} className={cn(inputBase, err ? "border-coral" : "border-ink")} />
+      <Err id={`${name}-err`} msg={err} />
     </div>
   );
 }
 
+type Done = { ref: string; passNo: string; approved: boolean; email: string; passwordless: boolean };
+
 export function RegisterFlow({ preselect }: { preselect?: string }) {
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
-  const [result, setResult] = useState<SubmitResult | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   const reduce = useReducedMotion();
 
   const form = useForm<Registration>({
     resolver: zodResolver(registrationSchema),
     mode: "onTouched",
     defaultValues: {
-      fullName: "", studentId: "", university: event.organizer.university, department: "Software Engineering", batch: "", email: "", phone: "",
+      fullName: "", category: "Student", studentId: "", university: event.organizer.university, department: "Software Engineering", batch: "", email: "", phone: "",
       segments: preselect && getSegment(preselect) ? [preselect] : [],
-      teamName: "", teamMembers: [], tshirt: "", dietary: "", accessibility: "",
-      terms: false as unknown as true, privacy: false as unknown as true,
+      tshirt: "", dietary: "", accessibility: "",
+      authMethod: "password", password: "", confirm: "",
+      terms: false as unknown as true, privacy: false as unknown as true, simulatePayment: true,
     },
   });
-  const { register, formState: { errors, isSubmitting }, watch, setValue, trigger, handleSubmit, control } = form;
-  const team = useFieldArray({ control, name: "teamMembers" });
-  const chosen = watch("segments");
-  const competitive = chosen.some((s) => getSegment(s)?.competitive);
+  const { register, formState: { errors, isSubmitting }, setValue, setError, trigger, handleSubmit, control, getValues } = form;
+  const v = useWatch({ control }) as Registration;
+  const chosen = v.segments ?? [];
+
+  const validateStep = async (s: number) => {
+    const ok = await trigger(stepFields[s] as never);
+    const issues = stepIssues(s, getValues());
+    issues.forEach((i) => setError(i.field, { message: i.message }));
+    return ok && issues.length === 0;
+  };
 
   const go = async (d: number) => {
-    if (d > 0 && !(await trigger(stepFields[step] as never))) return;
-    setResult(null);
+    if (d > 0 && !(await validateStep(step))) return;
+    setSubmitError(null);
     setDir(d);
     setStep((s) => s + d);
     window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
   };
 
-  const onSubmit = handleSubmit(async (data) => setResult(await submitRegistration(data)));
+  const onSubmit = handleSubmit(async (data) => {
+    setSubmitError(null);
+    try {
+      const { participant, ticket } = await api.registerParticipant({
+        fullName: data.fullName, studentId: data.studentId || "—", email: data.email, phone: data.phone, department: data.department, university: data.university,
+        batch: data.batch || "—", category: data.category, segments: data.segments, tshirt: data.tshirt, dietary: data.dietary, accessibility: data.accessibility, authMethod: data.authMethod,
+      });
+      // password is intentionally dropped here — the demo never stores it
+      setValue("password", "");
+      setValue("confirm", "");
+      if (photo) useDemoStore.setState((s) => ({ ephemeral: { ...s.ephemeral, photos: { ...s.ephemeral.photos, [participant.id]: photo } } }));
+      if (data.simulatePayment) await api.simulateApproval(participant.id);
+      setDone({ ref: participant.ref, passNo: ticket.passNo, approved: data.simulatePayment, email: data.email, passwordless: data.authMethod === "passwordless" });
+      window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+    } catch (e) {
+      if (e instanceof ServiceError && e.code === "conflict") {
+        setError("email", { message: e.message });
+        setDir(-1);
+        setStep(0);
+      }
+      setSubmitError((e as Error).message);
+    }
+  });
 
-  if (result?.ok) {
-    return (
-      <div className="rounded-[2rem] border-[3px] border-ink bg-lime p-8 shadow-hard">
-        <p className="mono-label">Registration confirmed</p>
-        <h2 className="font-display mt-3 text-5xl font-bold">You&apos;re in.</h2>
-        <p className="mt-4 text-lg">Reference ID: <strong className="font-mono">{result.referenceId}</strong></p>
-        <p className="mt-2">Segments: {chosen.map((s) => getSegment(s)?.name).join(", ")}</p>
-        <p className="mt-4">Next steps and event updates will be sent to your email.</p>
-      </div>
-    );
-  }
+  if (done) return <Confirmation done={done} />;
 
   return (
     <form onSubmit={onSubmit} noValidate className="relative">
-      {!event.registration.endpoint && (
-        <div role="note" className="mb-8 flex items-start gap-3 rounded-2xl border-[2.5px] border-dashed border-ink bg-yellow p-4">
-          <AlertTriangle className="mt-0.5 size-5 shrink-0" />
-          <p><strong>Preview mode.</strong> Registration hasn&apos;t opened yet. You can try the form, but nothing you enter is submitted or stored.</p>
-        </div>
-      )}
+      <div role="note" className="mb-8 flex items-start gap-3 rounded-2xl border-[2.5px] border-dashed border-ink bg-yellow p-4">
+        <FlaskConical className="mt-0.5 size-5 shrink-0" />
+        <p><strong>Demo registration.</strong> Registration hasn&apos;t officially opened. This creates a fictional demo account stored only in this browser. Please don&apos;t enter real personal information.</p>
+      </div>
 
-      {/* Progress */}
-      <ol className="mb-10 grid grid-cols-4 gap-2" aria-label="Registration progress">
+      <ol className="mb-10 grid grid-cols-5 gap-2" aria-label="Registration progress">
         {steps.map((s, i) => (
           <li key={s} aria-current={i === step ? "step" : undefined}>
             <div className="h-2 overflow-hidden rounded-full border-2 border-ink bg-paper">
-              <motion.div className="h-full bg-blue" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: 0.5 }} />
+              <motion.div className="h-full bg-blue" initial={false} animate={{ width: i <= step ? "100%" : "0%" }} transition={{ duration: reduce ? 0 : 0.5 }} />
             </div>
             <p className={cn("mono-label mt-2 flex items-center gap-1", i === step ? "text-ink" : "text-ink/50")}>
-              {i < step ? <Check className="size-3.5" /> : <span>0{i + 1}</span>} <span className="hidden sm:inline">{s}</span>
+              {i < step ? <Check className="size-3.5" /> : <span>0{i + 1}</span>} <span className="hidden md:inline">{s}</span>
             </p>
           </li>
         ))}
       </ol>
+      <p className="sr-only" aria-live="polite">Step {step + 1} of {steps.length}: {steps[step]}</p>
 
       <AnimatePresence mode="wait" custom={dir} initial={false}>
         <motion.fieldset
@@ -114,14 +138,24 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           className="min-w-0"
         >
-          <legend className="font-display mb-6 text-4xl font-bold md:text-5xl">{["Who are you?", "Pick your arenas.", "A few more details.", "Review & confirm."][step]}</legend>
+          <legend className="font-display mb-6 text-4xl font-bold md:text-5xl">{legends[step]}</legend>
 
           {step === 0 && (
             <div className="grid gap-5 md:grid-cols-2">
               <div className="md:col-span-2"><Field label="Full name" name="fullName" autoComplete="name" register={register} errors={errors} /></div>
-              <Field label="Student ID" name="studentId" register={register} errors={errors} placeholder="e.g. 0242xxxxxxx" />
-              <Field label="Batch" name="batch" register={register} errors={errors} />
-              <Field label="University" name="university" autoComplete="organization" register={register} errors={errors} />
+              <div className="md:col-span-2">
+                <p id="cat-label" className="mono-label mb-1.5">Participant category</p>
+                <div role="radiogroup" aria-labelledby="cat-label" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {categories.map((c) => (
+                    <label key={c} className={cn("flex h-12 cursor-pointer items-center justify-center rounded-2xl border-[2.5px] border-ink font-bold transition has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-blue", v.category === c ? "bg-ink text-paper" : "bg-paper hover:-translate-y-0.5")}>
+                      <input type="radio" value={c} {...register("category")} className="sr-only" />{c}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <Field label={v.category === "Faculty" ? "Staff ID" : "Student ID"} name="studentId" register={register} errors={errors} placeholder={v.category === "Faculty" ? "Your staff ID" : "e.g. 0242xxxxxxx"} optional={v.category === "Alumni" || v.category === "Guest"} />
+              <Field label="Batch" name="batch" register={register} errors={errors} optional={v.category !== "Student"} />
+              <Field label={v.category === "Guest" ? "Organization" : "University"} name="university" autoComplete="organization" register={register} errors={errors} />
               <Field label="Department" name="department" register={register} errors={errors} />
               <Field label="Email" name="email" type="email" autoComplete="email" register={register} errors={errors} />
               <Field label="Phone" name="phone" type="tel" autoComplete="tel" register={register} errors={errors} placeholder="01XXXXXXXXX" />
@@ -130,70 +164,44 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
 
           {step === 1 && (
             <>
-              <p className="mb-5 text-ink/70">Choose as many as you like. Many run in parallel, so check the <Link href="/schedule" className="underline">schedule</Link>.</p>
+              <p className="mb-5 text-ink/70">Choose as many as you like. Many run in parallel, so check the <Link href="/schedule" className="underline">schedule</Link>. Team-based segments: you&apos;ll create or join a team later in your portal.</p>
               <div role="group" aria-label="Segments" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {segments.map((s) => {
                   const on = chosen.includes(s.slug);
                   const dark = s.accent === "navy" || s.accent2 === "navy";
+                  const team = defaultWorkflow[s.slug]?.teamBased;
                   return (
                     <label
                       key={s.slug}
                       className={cn("group relative flex cursor-pointer gap-3 rounded-2xl border-[2.5px] border-ink p-3 transition-all has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-blue", on ? "-translate-y-1 shadow-hard" : "bg-paper hover:-translate-y-0.5")}
                       style={on ? { background: dark ? accentHex.navy : accentHex[s.accent], color: dark ? accentHex.paper : accentFg[s.accent] } : undefined}
                     >
-                      <input
-                        type="checkbox"
-                        className="sr-only"
-                        checked={on}
-                        onChange={() => setValue("segments", on ? chosen.filter((x) => x !== s.slug) : [...chosen, s.slug], { shouldValidate: true })}
-                      />
+                      <input type="checkbox" className="sr-only" checked={on} onChange={() => setValue("segments", on ? chosen.filter((x) => x !== s.slug) : [...chosen, s.slug], { shouldValidate: true })} />
                       <span className="grid size-16 shrink-0 place-items-center rounded-xl border-2 border-ink bg-paper p-1"><SegmentArt art={s.art} className="w-full" /></span>
-                      <span className="min-w-0">
+                      <span className="min-w-0 pr-6">
                         <span className="mono-label block opacity-70">{categoryLabel(s.category)}</span>
-                        <span className="font-display block font-bold leading-tight">{s.name}</span>
-                        <span className="mt-1 block text-xs opacity-80">{s.details.participation ?? "Format: to be announced"}</span>
+                        <span className="font-display block leading-tight font-bold">{s.name}</span>
+                        <span className="mt-1 flex items-center gap-1 text-xs opacity-80">{team ? <><Users className="size-3" /> Team-based · team formed in portal</> : (s.details.participation ?? "Format: to be announced")}</span>
                       </span>
                       <span className={cn("absolute top-2 right-2 grid size-6 place-items-center rounded-full border-2 border-current", on && "bg-ink text-paper")}>{on && <Check className="size-3.5" />}</span>
                     </label>
                   );
                 })}
               </div>
-              {errors.segments && <p className="mt-3 flex items-center gap-1 text-sm font-semibold text-[#B42318]"><AlertTriangle className="size-4" />{errors.segments.message}</p>}
+              <Err id="segments-err" msg={errors.segments?.message} />
             </>
           )}
 
           {step === 2 && (
             <div className="space-y-8">
-              {competitive && (
-                <div className="rounded-2xl border-[2.5px] border-ink bg-ice p-5">
-                  <p className="font-display text-2xl font-bold">Competing as a team?</p>
-                  <p className="mt-1 text-sm text-ink/70">Optional. Team sizes and formats will be announced with each competition&apos;s rules.</p>
-                  <div className="mt-4"><Field label="Team name" name="teamName" register={register} errors={errors} optional /></div>
-                  <ul className="mt-4 space-y-3">
-                    {team.fields.map((f, i) => (
-                      <li key={f.id} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
-                        <div>
-                          <label htmlFor={`tm-${i}-name`} className="mono-label mb-1 block">Member {i + 1} name</label>
-                          <input id={`tm-${i}-name`} {...register(`teamMembers.${i}.name`)} className="h-12 w-full rounded-xl border-2 border-ink bg-paper px-3" />
-                        </div>
-                        <div>
-                          <label htmlFor={`tm-${i}-id`} className="mono-label mb-1 block">Student ID</label>
-                          <input id={`tm-${i}-id`} {...register(`teamMembers.${i}.studentId`)} className="h-12 w-full rounded-xl border-2 border-ink bg-paper px-3" />
-                        </div>
-                        <button type="button" onClick={() => team.remove(i)} className="grid size-12 place-items-center rounded-xl border-2 border-ink bg-paper" aria-label={`Remove member ${i + 1}`}><Trash2 className="size-4" /></button>
-                        {errors.teamMembers?.[i] && <p className="col-span-3 text-sm font-semibold text-[#B42318]">{errors.teamMembers[i]?.name?.message ?? errors.teamMembers[i]?.studentId?.message}</p>}
-                      </li>
-                    ))}
-                  </ul>
-                  <button type="button" onClick={() => team.append({ name: "", studentId: "" })} className="mt-3 inline-flex items-center gap-2 rounded-full border-2 border-ink bg-paper px-4 py-2 text-sm font-bold">
-                    <Plus className="size-4" /> Add team member
-                  </button>
-                </div>
-              )}
+              <div className="rounded-2xl border-[2.5px] border-ink bg-ice p-5">
+                <p className="mono-label mb-3">Ticket photo · optional</p>
+                <PhotoPicker name={v.fullName} value={photo} onChange={setPhoto} />
+              </div>
               <div className="grid gap-5 md:grid-cols-2">
                 <div>
                   <label htmlFor="tshirt" className="mono-label mb-1.5 block">T-shirt size <span className="text-ink/50">· optional</span></label>
-                  <select id="tshirt" {...register("tshirt")} className="h-13 w-full rounded-2xl border-[2.5px] border-ink bg-paper px-4">
+                  <select id="tshirt" {...register("tshirt")} className={cn(inputBase, "border-ink")}>
                     <option value="">Prefer not to say</option>
                     {["XS", "S", "M", "L", "XL", "XXL"].map((s) => <option key={s}>{s}</option>)}
                   </select>
@@ -209,32 +217,64 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
 
           {step === 3 && (
             <div className="space-y-6">
+              <div role="radiogroup" aria-label="Sign-in method" className="grid gap-3 sm:grid-cols-2">
+                {([["password", KeyRound, "Create a password", "Sign in with your email and password."], ["passwordless", Mail, "Email me a sign-in link", "No password. We email a one-time link each time."]] as const).map(([val, Icon, title, desc]) => (
+                  <label key={val} className={cn("flex cursor-pointer gap-3 rounded-2xl border-[2.5px] border-ink p-4 transition has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-blue", v.authMethod === val ? "bg-yellow shadow-hard-sm" : "bg-paper")}>
+                    <input type="radio" value={val} {...register("authMethod")} className="sr-only" />
+                    <Icon className="mt-0.5 size-5 shrink-0" />
+                    <span><span className="font-display block font-bold">{title}</span><span className="text-sm text-ink/70">{desc}</span></span>
+                  </label>
+                ))}
+              </div>
+              {v.authMethod === "password" ? (
+                <div className="grid gap-5 md:grid-cols-2">
+                  <div>
+                    <Field label="Password" name="password" type="password" autoComplete="new-password" register={register} errors={errors} />
+                    <StrengthMeter password={v.password ?? ""} />
+                  </div>
+                  <Field label="Confirm password" name="confirm" type="password" autoComplete="new-password" register={register} errors={errors} />
+                </div>
+              ) : (
+                <p className="rounded-2xl border-[2.5px] border-dashed border-ink p-4 text-sm">We&apos;ll use <strong>{v.email || "your email"}</strong> for sign-in links. In this demo no email is sent.</p>
+              )}
+              <p className="text-xs text-ink/60">Demo: your password is checked here and then discarded. It is never saved, not even in this browser.</p>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="space-y-6">
               <dl className="grid gap-3 rounded-2xl border-[2.5px] border-ink bg-paper p-5 sm:grid-cols-2">
-                {(["fullName", "studentId", "university", "department", "batch", "email", "phone"] as const).map((k) => (
-                  <div key={k}><dt className="mono-label text-ink/60">{k.replace(/([A-Z])/g, " $1")}</dt><dd className="font-semibold break-words">{watch(k)}</dd></div>
+                {([["Name", v.fullName], ["Category", v.category], ["ID", v.studentId || "—"], ["Batch", v.batch || "—"], ["University", v.university], ["Department", v.department], ["Email", v.email], ["Phone", v.phone], ["T-shirt", v.tshirt || "—"], ["Sign-in", v.authMethod === "password" ? "Password" : "Email link"]] as const).map(([k, val]) => (
+                  <div key={k}><dt className="mono-label text-ink/60">{k}</dt><dd className="font-semibold break-words">{val}</dd></div>
                 ))}
               </dl>
               <div className="rounded-2xl border-[2.5px] border-ink bg-ice p-5">
-                <p className="mono-label">Selected activities</p>
+                <p className="mono-label">Selected segments</p>
                 <ul className="mt-3 flex flex-wrap gap-2">
                   {chosen.map((s) => <li key={s} className="rounded-full border-2 border-ink bg-paper px-3 py-1 text-sm font-bold">{getSegment(s)?.name}</li>)}
                 </ul>
-                {watch("teamName") && <p className="mt-3 text-sm">Team: <strong>{watch("teamName")}</strong> ({team.fields.length} members listed)</p>}
+                <button type="button" onClick={() => { setDir(-1); setStep(1); }} className="mt-3 text-sm font-semibold underline">Edit segments</button>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[2.5px] border-ink p-5">
-                <div>
-                  <p className="mono-label">Fee</p>
-                  <p className="font-display text-2xl font-bold">{event.registration.fee != null ? `৳${event.registration.fee}` : "To be announced"}</p>
+              <div className="rounded-2xl border-[2.5px] border-ink p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="mono-label">Registration fee</p>
+                    <p className="font-display text-2xl font-bold">{event.registration.fee != null ? `৳${event.registration.fee}` : "Not announced yet"}</p>
+                  </div>
+                  <Announce>Payment details will be announced</Announce>
                 </div>
-                {event.registration.paymentGateway ? <p>Payment via {event.registration.paymentGateway.name}</p> : <Announce>Payment details coming soon</Announce>}
+                <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border-2 border-dashed border-ink/50 bg-yellow/40 p-3 text-sm">
+                  <input type="checkbox" {...register("simulatePayment")} className="mt-0.5 size-5 accent-blue" />
+                  <span><strong>Simulate payment &amp; approval (demo)</strong><br />Instantly marks this fictional registration as paid and approved so you can see a valid ticket. No money moves, no gateway is contacted. Leave unchecked to see the pending flow.</span>
+                </label>
               </div>
               {(["terms", "privacy"] as const).map((k) => (
                 <div key={k}>
                   <label className="flex items-start gap-3">
-                    <input type="checkbox" {...register(k)} className="mt-1 size-5 accent-blue" aria-invalid={!!errors[k]} />
+                    <input type="checkbox" {...register(k)} className="mt-1 size-5 accent-blue" aria-invalid={!!errors[k]} aria-describedby={errors[k] ? `${k}-err` : undefined} />
                     <span>{k === "terms" ? <>I agree to the <Link href="/terms" target="_blank" className="underline">terms & conditions</Link>.</> : <>I&apos;ve read the <Link href="/privacy" target="_blank" className="underline">privacy policy</Link> and agree to my data being used to organise SWE-DAY 2027.</>}</span>
                   </label>
-                  {errors[k] && <p className="mt-1 ml-8 text-sm font-semibold text-[#B42318]">{errors[k]?.message}</p>}
+                  <Err id={`${k}-err`} msg={errors[k]?.message} />
                 </div>
               ))}
             </div>
@@ -242,15 +282,15 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
         </motion.fieldset>
       </AnimatePresence>
 
-      {result && !result.ok && (
-        <div role="alert" className={cn("mt-6 rounded-2xl border-[2.5px] border-ink p-4", result.demo ? "bg-yellow" : "bg-coral")}>
-          <p className="font-bold">{result.demo ? "Preview only: not submitted" : "Something went wrong"}</p>
-          <p>{result.message}</p>
+      {submitError && (
+        <div role="alert" className="mt-6 rounded-2xl border-[2.5px] border-ink bg-coral p-4">
+          <p className="font-bold">Couldn&apos;t create your account</p>
+          <p>{submitError}</p>
         </div>
       )}
 
       <div className="mt-10 flex items-center justify-between gap-3">
-        <button type="button" onClick={() => go(-1)} disabled={step === 0} className="inline-flex h-13 items-center gap-2 rounded-full border-[2.5px] border-ink px-5 font-bold disabled:opacity-30">
+        <button type="button" onClick={() => go(-1)} disabled={step === 0 || isSubmitting} className="inline-flex h-13 items-center gap-2 rounded-full border-[2.5px] border-ink px-5 font-bold disabled:opacity-30">
           <ArrowLeft className="size-4" /> Back
         </button>
         {step < steps.length - 1 ? (
@@ -260,10 +300,40 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
         ) : (
           <button type="submit" disabled={isSubmitting} aria-busy={isSubmitting} className="font-display inline-flex h-13 items-center gap-2 rounded-full border-[2.5px] border-ink bg-yellow px-6 font-bold shadow-hard-sm active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-60">
             {isSubmitting ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-            {event.registration.endpoint ? "Submit registration" : "Submit (preview)"}
+            Create my account
           </button>
         )}
       </div>
+      <p className="mt-6 text-center text-sm text-ink/60">Already registered? <Link href="/login" className="font-semibold underline">Log in</Link></p>
     </form>
+  );
+}
+
+function Confirmation({ done }: { done: Done }) {
+  return (
+    <div className="relative" role="status">
+      <Confetti />
+      <div className="enter-pop rounded-[2rem] border-[3px] border-ink bg-lime p-8 shadow-hard">
+        <p className="mono-label flex items-center gap-2"><PartyPopper className="size-4" /> Account created · demo</p>
+        <h2 className="font-display mt-3 text-[clamp(3rem,9vw,6rem)] leading-[0.85] font-bold">YOU&apos;RE IN!</h2>
+        <dl className="mt-6 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border-2 border-ink bg-paper p-4"><dt className="mono-label text-ink/60">Registration reference</dt><dd className="font-mono text-xl font-bold">{done.ref}</dd></div>
+          <div className="rounded-2xl border-2 border-ink bg-paper p-4"><dt className="mono-label text-ink/60">Pass number</dt><dd className="font-mono text-xl font-bold">{done.passNo}</dd></div>
+        </dl>
+        <div className="mt-5 rounded-2xl border-2 border-ink bg-paper p-4 text-sm">
+          {done.approved ? (
+            <p><strong>Your demo ticket is valid.</strong> Payment and approval were simulated, so your e-ticket with its QR code is ready. It still carries a DEMO watermark and won&apos;t admit anyone.</p>
+          ) : (
+            <p><strong>Your ticket is pending.</strong> Organizers review every registration. Your QR code appears once your registration is approved and payment is verified. We&apos;ll notify you in the portal.</p>
+          )}
+          <p className="mt-2 text-ink/65">{done.passwordless ? "Sign in any time with an email link" : "Sign in with your email and password"} at <strong>{done.email}</strong>. Next: verify your email (demo code on the verification page).</p>
+        </div>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link href="/portal/ticket" className="font-display inline-flex h-13 items-center gap-2 rounded-full border-[2.5px] border-ink bg-ink px-6 font-bold text-paper"><Ticket className="size-4" /> View my ticket</Link>
+          <Link href="/portal" className="font-display inline-flex h-13 items-center gap-2 rounded-full border-[2.5px] border-ink bg-yellow px-6 font-bold shadow-hard-sm">Go to my dashboard <ArrowRight className="size-4" /></Link>
+          <Link href="/verify-email" className="inline-flex h-13 items-center px-3 font-semibold underline">Verify email</Link>
+        </div>
+      </div>
+    </div>
   );
 }
