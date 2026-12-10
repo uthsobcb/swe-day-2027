@@ -105,6 +105,9 @@ export function Navbar() {
           </ul>
 
           <div className="flex items-center gap-2">
+            <Link href="/portal" className="hidden rounded-full px-3 py-2 text-sm font-semibold hover:bg-ink/5 md:block">
+              Log in
+            </Link>
             <div className="hidden sm:block"><Magnetic>
               <Link
                 href="/register"
@@ -161,6 +164,9 @@ export function Navbar() {
             <div className="p-6">
               <Link href="/register" onClick={() => setOpen(false)} className="font-display flex h-16 items-center justify-center rounded-full border-[2.5px] border-ink bg-yellow text-xl font-bold text-ink shadow-hard">
                 Register Now
+              </Link>
+              <Link href="/portal" onClick={() => setOpen(false)} className="mt-3 flex h-12 items-center justify-center rounded-full border-[2.5px] border-paper/60 font-semibold">
+                Log in to the portal
               </Link>
             </div>
           </motion.div>

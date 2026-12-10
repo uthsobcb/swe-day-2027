@@ -1,9 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { ViewTransition } from "react";
 import { JetBrains_Mono, Manrope, Space_Grotesk } from "next/font/google";
-import { Navbar } from "@/components/layout/Navbar";
-import { Footer } from "@/components/layout/Footer";
-import { SmoothScroll } from "@/components/animations/SmoothScroll";
 import { event } from "@/config/event";
 import "./globals.css";
 
@@ -31,12 +27,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-full focus:bg-yellow focus:px-4 focus:py-2 focus:font-bold">
           Skip to content
         </a>
-        <SmoothScroll />
-        <Navbar />
-        <ViewTransition>
-          <main id="main">{children}</main>
-        </ViewTransition>
-        <Footer />
+        {children}
       </body>
     </html>
   );
