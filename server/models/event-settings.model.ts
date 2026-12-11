@@ -1,0 +1,38 @@
+import { Schema } from "mongoose";
+import { base, defineModel } from "./_define";
+
+/**
+ * Event-wide configuration. Every unconfirmed fact (date, fees, capacity) stays null/empty
+ * until organizers set it; nothing here is invented.
+ */
+const schema = new Schema(
+  {
+    eventName: { type: String, required: true },
+    eventSlug: { type: String, required: true, unique: true },
+    eventYear: { type: Number, required: true },
+    eventDate: { type: Date, default: null },
+    timezone: { type: String, default: "Asia/Dhaka" },
+    organizer: { type: String, required: true },
+    description: { type: String, default: "" },
+    participantCategories: { type: [String], default: ["student", "faculty", "alumni", "guest", "externalParticipant"] },
+    registrationEnabled: { type: Boolean, default: false },
+    registrationOpensAt: { type: Date, default: null },
+    registrationClosesAt: { type: Date, default: null },
+    /** Approved capacity. null until confirmed (the proposal's 1,600 is a planning reference only). */
+    maximumParticipants: { type: Number, default: null },
+    planningCapacityReference: { type: Number, default: null },
+    /** { currency, byCategory: { [category]: amountMinorUnits } } – validated by the settings API. */
+    feeConfiguration: { type: Schema.Types.Mixed, default: () => ({ currency: "BDT", byCategory: {} }) },
+    paymentRequired: { type: Boolean, default: false },
+    paymentMethods: { type: [String], default: [] },
+    emailVerificationRequired: { type: Boolean, default: true },
+    manualApprovalRequired: { type: Boolean, default: true },
+    ticketConfiguration: { type: Schema.Types.Mixed, default: () => ({}) },
+    certificateConfiguration: { type: Schema.Types.Mixed, default: () => ({}) },
+    contactInformation: { type: Schema.Types.Mixed, default: () => ({}) },
+    featureFlags: { type: Schema.Types.Mixed, default: () => ({}) },
+  },
+  base,
+);
+
+export const EventSettings = defineModel("EventSettings", schema);
