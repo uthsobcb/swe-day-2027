@@ -8,6 +8,7 @@ import {
 import { api } from "@/services";
 import { useAction, useServiceQuery, useSession } from "@/hooks/use-service";
 import { useDemoStore } from "@/stores/demo-store";
+import { DEMO_MODE } from "@/lib/demo-mode";
 import {
   Async, Avatar, Button, Card, CardHeader, DemoBanner, EmptyState, ErrorState, LoadingBlock, PageHeader, Skeleton, Stat, StatusPill, Chip,
 } from "@/components/ui/app-kit";
@@ -90,7 +91,7 @@ function Dashboard({ participant: p, userId }: { participant: Participant; userI
                     <StatusPill status={t.status} />
                     <StatusPill status={p.emailVerified ? "verified" : "pending_verification"} label={p.emailVerified ? "Email verified" : "Email unverified"} />
                   </div>
-                  {pendingTicket && (
+                  {DEMO_MODE && pendingTicket && (
                     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-ink/30 bg-yellow/25 p-3">
                       <p className="flex-1 text-xs text-ink/70">Demo shortcut: pretend the organizers approved you and verified payment.</p>
                       <Button size="sm" variant="secondary" loading={pending === "approve"} onClick={() => run("approve", () => api.simulateApproval(p.id), "Simulated approval: your ticket is now valid (demo)")}>Simulate approval (demo)</Button>

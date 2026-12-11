@@ -28,7 +28,9 @@ export const registerSchema = z.strictObject({
   /** Omit for passwordless sign-up: the verification email then sets the password. */
   password: password.optional(),
   participant: participantProfile.optional(),
-});
+  /** Segment slugs. When given (requires `participant`), the event registration is created and submitted too. */
+  segments: z.array(z.string().regex(/^[a-z0-9-]{2,60}$/)).max(20).optional(),
+}).refine((v) => !v.segments || v.participant, { path: ["segments"], message: "A participant profile is required to register for segments" });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const tokenSchema = z.strictObject({ token });

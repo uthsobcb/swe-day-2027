@@ -7,7 +7,7 @@ export const PERMISSIONS = [
   "participant.read", "participant.update",
   "payment.read", "payment.verify", "payment.refund",
   "ticket.read", "ticket.issue", "ticket.revoke",
-  "checkpoint.verify", "checkpoint.consume",
+  "checkpoint.verify", "checkpoint.consume", "checkpoint.manage",
   "segment.create", "segment.update", "segment.publish",
   "team.manage",
   "submission.read", "submission.review",

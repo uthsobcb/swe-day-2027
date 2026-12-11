@@ -29,5 +29,9 @@ export const templates = {
     subject: "Activate your SWE-DAY 2027 account",
     ...layout(`Hi ${p.name}, activate your account`, "Set a password to activate your SWE-DAY 2027 account.", { label: "Activate account", url: p.url }, "This link expires in 24 hours and works once."),
   }),
+  registrationConfirmed: (p: { name: string; reference: string; url: string }) => ({
+    subject: "Your SWE-DAY 2027 registration is confirmed",
+    ...layout(`You're in, ${p.name}!`, `Your registration ${p.reference} is confirmed. Your e-ticket and segment workspaces are in the participant portal.`, { label: "Open the portal", url: p.url }, "Sign in to view or print your ticket. Never share your ticket QR code."),
+  }),
 };
 export type TemplateName = keyof typeof templates;

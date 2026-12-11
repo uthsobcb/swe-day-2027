@@ -98,6 +98,8 @@ export type NewRegistration = {
   fullName: string; studentId: string; email: string; phone: string; department: string; university: string; batch: string;
   category: Participant["category"]; segments: string[]; tshirt: Participant["tshirt"]; dietary: string; accessibility: string;
   authMethod: "password" | "passwordless";
+  /** Sent once over HTTPS to be hashed server-side; never stored on the client. */
+  password?: string;
 };
 
 export interface EventService {
@@ -106,8 +108,11 @@ export interface EventService {
   switchDemoUser(userId: string): Promise<Session>;
   login(email: string, password: string): Promise<Session>;
   logout(): Promise<void>;
-  registerParticipant(input: NewRegistration): Promise<{ participant: Participant; registration: Registration; ticket: Ticket }>;
+  /** ticket is null until the registration is confirmed; signedIn says whether a session was started. */
+  registerParticipant(input: NewRegistration): Promise<{ participant: Participant; registration: Registration; ticket: Ticket | null; signedIn: boolean }>;
+  /** Demo: the 6-digit code. Live: the token from the emailed link. */
   verifyEmail(code: string): Promise<void>;
+  resendVerification(email: string): Promise<void>;
   simulateApproval(participantId: string): Promise<void>;
   requestPasswordReset(email: string): Promise<void>;
   resetPassword(token: string, password: string): Promise<void>;

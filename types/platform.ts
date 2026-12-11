@@ -61,7 +61,7 @@ export type Participant = {
 export type RegistrationStatus = "pending" | "approved" | "correction_requested" | "rejected" | "cancelled";
 export type Registration = { id: ID; participantId: ID; ref: string; createdAt: ISODate; status: RegistrationStatus; history: StatusEvent[] };
 
-export type PaymentStatus = "pending" | "verified" | "rejected" | "refunded" | "failed" | "waived";
+export type PaymentStatus = "not_required" | "pending" | "verified" | "rejected" | "refunded" | "failed" | "waived";
 export type Payment = {
   id: ID;
   ref: string;
@@ -95,7 +95,7 @@ export type CheckIn = { id: ID; ticketId: ID; participantId: ID; checkpoint: Che
 export type ResourceDistribution = { checkpoint: CheckpointId; label: string; eligible: number; distributed: number };
 
 /* ───────── Segments ───────── */
-export type SegmentRegistrationStatus = "interested" | "pending_approval" | "registered" | "approved" | "completed" | "disqualified" | "withdrawn";
+export type SegmentRegistrationStatus = "interested" | "pending_approval" | "registered" | "approved" | "rejected" | "completed" | "disqualified" | "withdrawn";
 export type SegmentRegistration = { id: ID; participantId: ID; segmentSlug: string; status: SegmentRegistrationStatus; at: ISODate; rulesAcknowledged: boolean };
 
 export type WorkflowKind = "project" | "research" | "showcase" | "security-ctf" | "security-bug" | "sports" | "cultural" | "session";

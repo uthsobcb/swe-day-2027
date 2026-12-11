@@ -1,8 +1,10 @@
 "use client";
 import type { EventService } from "./contracts";
 import { mockService } from "./mock";
+import { httpService } from "./http";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
-/** Swap this for an HTTP implementation of EventService when the backend exists. */
-export const api: EventService = mockService;
-export { ServiceError } from "./mock";
+/** Demo builds use the in-browser fictional store; every other build talks to /api/v1. */
+export const api: EventService = DEMO_MODE ? mockService : httpService;
+export { ServiceError } from "./errors";
 export type * from "./contracts";

@@ -14,11 +14,8 @@ import { checkpoints, PLANNED_CAPACITY, SAMPLE_FEE_BDT, DEMO_VERIFICATION_CODE }
 import { defaultWorkflow } from "@/config/workflows";
 import { aggregate, evaluationScore, rankItems, rawTotal, round1 } from "@/lib/platform-utils";
 
-export class ServiceError extends Error {
-  constructor(public code: "network" | "validation" | "forbidden" | "not_found" | "conflict" | "simulated", message: string) {
-    super(message);
-  }
-}
+import { ServiceError } from "./errors";
+export { ServiceError };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -192,8 +189,9 @@ export const mockService: EventService = {
     notify(d, userId, { kind: "announcement", title: "Welcome to SWE-DAY 2027!", body: "Your account is created. Verify your email to continue (demo).", href: "/portal", priority: "important" });
     audit(d, "registration.create", "Registration", participant.ref, { next: "pending" });
     useDemoStore.setState({ session: { userId } });
-    return { participant, registration, ticket };
+    return { participant, registration, ticket, signedIn: true };
   }),
+  resendVerification: () => run(() => undefined),
   verifyEmail: (code) => mutate((d) => {
     if (code.trim() !== DEMO_VERIFICATION_CODE) throw new ServiceError("validation", `Incorrect code. In this demo the code is ${DEMO_VERIFICATION_CODE}.`);
     const p = must(d.participants.find((x) => x.userId === st().session.userId), "Participant");

@@ -21,6 +21,10 @@ const schema = new Schema(
     /** Approved capacity. null until confirmed (the proposal's 1,600 is a planning reference only). */
     maximumParticipants: { type: Number, default: null },
     planningCapacityReference: { type: Number, default: null },
+    /** Seats held by pending/confirmed registrations. Changed only with conditional atomic updates. */
+    reservedCount: { type: Number, default: 0, min: 0 },
+    /** Unpaid pending registrations release their seat after this many hours (null = never). */
+    reservationHoldHours: { type: Number, default: 72 },
     /** { currency, byCategory: { [category]: amountMinorUnits } } – validated by the settings API. */
     feeConfiguration: { type: Schema.Types.Mixed, default: () => ({ currency: "BDT", byCategory: {} }) },
     paymentRequired: { type: Boolean, default: false },

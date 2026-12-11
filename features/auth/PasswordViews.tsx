@@ -1,4 +1,5 @@
 "use client";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -36,9 +37,9 @@ export function ForgotPasswordView() {
         <AuthHeading eyebrow="Check your email" title="Link on its way.">
           If an account exists for <strong>{email}</strong>, we&apos;ve sent a link to reset your password. It expires after a short time.
         </AuthHeading>
-        <Notice tone="warning" title="Demo: no email is sent" action={<Button size="sm" variant="secondary" href="/reset-password?token=demo-reset" icon={<LinkIcon className="size-4" />}>Open demo link</Button>}>
+        {DEMO_MODE && <Notice tone="warning" title="Demo: no email is sent" action={<Button size="sm" variant="secondary" href="/reset-password?token=demo-reset" icon={<LinkIcon className="size-4" />}>Open demo link</Button>}>
           Use the demo link to continue the flow.
-        </Notice>
+        </Notice>}
         <p className="mt-6 text-sm"><Link href="/login" className="font-semibold text-blue underline">Back to log in</Link></p>
       </>
     );
@@ -61,7 +62,8 @@ export function ForgotPasswordView() {
 /** Reset password (?token=) or activate a staff invitation (?invite=). Both simulated. */
 export function ResetPasswordView({ mode }: { mode: "reset" | "activate" }) {
   const params = useSearchParams();
-  const token = params.get(mode === "reset" ? "token" : "invite");
+  // Live links carry ?token=; the demo staff invitation uses ?invite=.
+  const token = params.get("token") ?? (mode === "activate" ? params.get("invite") : null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<{ password?: string; confirm?: string; form?: string }>({});
@@ -76,7 +78,7 @@ export function ResetPasswordView({ mode }: { mode: "reset" | "activate" }) {
           {activate ? "This invitation link is missing or has expired. Ask an administrator to send a new invitation." : "This reset link is missing or has expired. Request a new one."}
         </AuthHeading>
         {activate ? <Button href="/login">Go to log in</Button> : <Button href="/forgot-password">Request a new link</Button>}
-        {activate && (
+        {activate && DEMO_MODE && (
           <Notice className="mt-6" tone="warning" title="Demo" action={<Button size="sm" variant="secondary" href="/activate?invite=demo-staff-invite">Open demo invitation</Button>}>
             Try the activation flow with a demo invitation.
           </Notice>
@@ -88,7 +90,7 @@ export function ResetPasswordView({ mode }: { mode: "reset" | "activate" }) {
     return (
       <>
         <AuthHeading eyebrow={activate ? "Activated" : "Password updated"} title={<>{activate ? "You're set up." : "All done."} <CheckCircle2 className="inline size-9 text-[#2e7d32]" /></>}>
-          {activate ? "Your staff account is active (demo). Log in to open the admin panel." : "Your password was changed (demo). Log in with your new password."}
+          {activate ? `Your account is active${DEMO_MODE ? " (demo)" : ""}. Log in to continue.` : `Your password was changed${DEMO_MODE ? " (demo)" : ""}. Log in with your new password.`}
         </AuthHeading>
         <Button href="/login" size="lg">Log in</Button>
       </>
@@ -115,7 +117,7 @@ export function ResetPasswordView({ mode }: { mode: "reset" | "activate" }) {
   return (
     <>
       <AuthHeading eyebrow={activate ? "Staff invitation" : "Reset password"} title={activate ? "Activate your account." : "Choose a new password."}>
-        {activate ? "You've been invited to help run SWE-DAY 2027. Set a password to activate your staff account." : "Pick something you haven't used elsewhere."}
+        {activate ? "Set a password to activate your SWE-DAY 2027 account." : "Pick something you haven't used elsewhere."}
       </AuthHeading>
       <form onSubmit={submit} noValidate className="space-y-4">
         <Field label="New password" htmlFor="np" error={errors.password} required>

@@ -7,6 +7,7 @@ import { api, ServiceError, type VerifyOutcome } from "@/services";
 import { useServiceQuery, useSession } from "@/hooks/use-service";
 import { Avatar, Button, Card, CardHeader, Chip, DemoBanner, PermissionDenied, StatusPill, Tabs, inputCls } from "@/components/ui/app-kit";
 import { checkpoints } from "@/config/demo";
+import { DEMO_MODE } from "@/lib/demo-mode";
 import { cn } from "@/lib/accent";
 import { fmtDateTime, fmtTimeOnly } from "@/lib/platform-utils";
 
@@ -144,7 +145,7 @@ export function CheckInView() {
         </div>
       </Card>
 
-      <DemoHints onUse={(c) => void verify(c)} />
+      {DEMO_MODE && <DemoHints onUse={(c) => void verify(c)} />}
 
       <Card className="mt-4">
         <CardHeader title="Recent scans on this device" description="Kept for this session only" />

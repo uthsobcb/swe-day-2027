@@ -13,6 +13,8 @@ import { hashToken, randomToken } from "@/server/security/token";
 import { AppError, conflict, invalid, notFound } from "@/server/utils/errors";
 import { nextReference } from "@/server/utils/identifiers";
 import type { ParticipantProfileInput, RegisterInput } from "./auth.schemas";
+import { createRegistration, tryAutoConfirm } from "@/server/modules/registration/registration.service";
+import { Registration } from "@/server/models/registration.model";
 
 const TTL: Record<TokenPurpose, number> = {
   emailVerification: 24 * 60 * 60_000,
@@ -41,7 +43,7 @@ async function consumeToken(token: string, purposes: TokenPurpose[], session: Cl
   const doc = await AuthToken.findOneAndUpdate(
     { tokenHash: hashToken(token), purpose: { $in: purposes }, usedAt: null, expiresAt: { $gt: new Date() } },
     { $set: { usedAt: new Date() } },
-    { session, new: true },
+    { session, returnDocument: "after" },
   ).lean();
   if (!doc) throw invalid("This link is invalid or has expired.", [{ path: "token", message: "invalid or expired" }]);
   return doc;
@@ -76,18 +78,25 @@ export async function registerAccount(input: RegisterInput, requestId: string) {
       { session },
     );
     let participantReference: string | null = null;
+    let participantId: string | null = null;
+    let registrationReference: string | null = null;
     if (input.participant) {
       const p = profileFields(input.participant);
       if (p.studentId && (await Participant.exists({ universityKey: p.universityKey, studentId: p.studentId }).session(session))) {
         throw conflict("This student ID is already registered for this university.", [{ path: "participant.studentId", message: "already registered" }]);
       }
       participantReference = await nextReference("participant", session);
-      await Participant.create([{ userId: user._id, participantReference, ...p }], { session });
+      const [participant] = await Participant.create([{ userId: user._id, participantReference, ...p }], { session });
+      participantId = String(participant._id);
+      if (input.segments) {
+        const reg = await createRegistration({ participantId: participant._id, segmentSlugs: input.segments, submit: true }, { userId: String(user._id), role: "participant", requestId }, session);
+        registrationReference = reg.registrationReference;
+      }
     }
     // Without a password, the verification link doubles as "set your password".
     await issueToken(user, passwordHash ? "emailVerification" : "staffInvite", session);
     await audit({ actorId: String(user._id), actorRole: "participant", action: "account.register", resourceType: "User", resourceId: String(user._id), requestId }, session);
-    return { userId: String(user._id), participantReference, emailVerificationRequired: true };
+    return { userId: String(user._id), participantId, participantReference, registrationReference, emailVerificationRequired: true };
   });
 }
 
@@ -99,7 +108,16 @@ export async function verifyEmail(token: string) {
       [{ $set: { emailVerifiedAt: { $ifNull: ["$emailVerifiedAt", "$$NOW"] }, accountStatus: { $cond: [{ $eq: ["$accountStatus", "pendingVerification"] }, "active", "$accountStatus"] } } }],
       { session, updatePipeline: true },
     );
+    await afterEmailVerified(t.userId, session);
   });
+}
+
+/** A verified email can be the last missing condition for confirming a pending registration. */
+async function afterEmailVerified(userId: Types.ObjectId, session: ClientSession) {
+  const participant = await Participant.findOne({ userId }).session(session).select("_id").lean();
+  if (!participant) return;
+  const reg = await Registration.findOne({ participantId: participant._id, registrationStatus: "pending" }).session(session).select("_id").lean();
+  if (reg) await tryAutoConfirm(reg._id, session);
 }
 
 /** Always succeeds from the caller's view, so it cannot be used to discover accounts. */
@@ -129,10 +147,11 @@ export async function resetPassword(token: string, password: string, requestId: 
     const user = await User.findOneAndUpdate(
       { _id: t.userId, accountStatus: { $in: ["active", "pendingVerification"] } },
       [{ $set: { passwordHash: { $literal: passwordHash }, emailVerifiedAt: { $ifNull: ["$emailVerifiedAt", "$$NOW"] }, accountStatus: "active", sessionVersion: { $add: ["$sessionVersion", 1] } } }],
-      { session, new: true, updatePipeline: true },
+      { session, returnDocument: "after", updatePipeline: true },
     );
     if (!user) throw invalid("This link is invalid or has expired.");
     await AuthToken.deleteMany({ userId: t.userId, purpose: "passwordReset", usedAt: null }, { session });
+    await afterEmailVerified(t.userId, session);
     await audit({ actorId: String(t.userId), action: t.purpose === "staffInvite" ? "account.activate" : "account.password_reset", resourceType: "User", resourceId: String(t.userId), requestId }, session);
   });
 }

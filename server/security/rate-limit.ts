@@ -30,11 +30,11 @@ export async function hit(limit: Limit, subject: string): Promise<{ ok: boolean;
 
 async function upsertInc(_id: string, expiresAt: Date) {
   try {
-    return (await RateLimitBucket.findOneAndUpdate({ _id }, { $inc: { count: 1 }, $setOnInsert: { expiresAt } }, { upsert: true, new: true }).lean())!;
+    return (await RateLimitBucket.findOneAndUpdate({ _id }, { $inc: { count: 1 }, $setOnInsert: { expiresAt } }, { upsert: true, returnDocument: "after" }).lean())!;
   } catch (e) {
     // Two concurrent first hits can both try to insert; the loser just increments.
     if ((e as { code?: number }).code !== 11000) throw e;
-    return (await RateLimitBucket.findOneAndUpdate({ _id }, { $inc: { count: 1 } }, { new: true }).lean())!;
+    return (await RateLimitBucket.findOneAndUpdate({ _id }, { $inc: { count: 1 } }, { returnDocument: "after" }).lean())!;
   }
 }
 

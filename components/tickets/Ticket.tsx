@@ -1,5 +1,6 @@
 "use client";
 
+import { DEMO_MODE } from "@/lib/demo-mode";
 import { QRCodeSVG } from "qrcode.react";
 import { Ban, Clock, Lock, ShieldAlert, CheckCircle2 } from "lucide-react";
 import type { Participant, Ticket as TicketT, TicketStatus } from "@/types/platform";
@@ -31,19 +32,19 @@ export function Ticket({ ticket, participant, photo, segments = [], className }:
       aria-label={`SWE-DAY 2027 e-ticket, status ${labelFor(ticket.status)}`}
       className={cn("print-ticket relative mx-auto w-full max-w-[420px] overflow-hidden rounded-[28px] border-2 border-ink bg-white shadow-[var(--shadow-hard)] print:shadow-none", className)}
     >
-      {/* Demo watermark: development tickets are never valid for entry */}
-      <div aria-hidden className="pointer-events-none absolute -inset-1/2 z-10 flex rotate-[-24deg] flex-col items-center justify-center gap-7 select-none">
+      {/* Demo watermark: demo tickets are never valid for entry */}
+      {DEMO_MODE && <div aria-hidden className="pointer-events-none absolute -inset-1/2 z-10 flex rotate-[-24deg] flex-col items-center justify-center gap-7 select-none">
         {Array.from({ length: 14 }, (_, i) => (
           <p key={i} className="font-display text-xl font-bold tracking-widest whitespace-nowrap text-ink/[0.10]" style={{ translate: `${(i % 2) * 60}px 0` }}>
             DEMO · NOT VALID FOR ENTRY · DEMO · NOT VALID FOR ENTRY · DEMO
           </p>
         ))}
-      </div>
+      </div>}
 
       <header className="relative bg-blue px-6 pt-5 pb-6 text-paper">
         <div className="flex items-center justify-between">
           <div className="rounded-xl bg-paper px-2 py-1"><Logo className="w-16" /></div>
-          <span className="rounded-full border border-paper/40 px-2.5 py-1 font-mono text-[10px] tracking-widest uppercase">E-ticket · Demo</span>
+          <span className="rounded-full border border-paper/40 px-2.5 py-1 font-mono text-[10px] tracking-widest uppercase">{DEMO_MODE ? "E-ticket · Demo" : "E-ticket"}</span>
         </div>
         <p className="font-display mt-5 text-4xl leading-none font-bold tracking-tight">SWE-DAY<span className="text-yellow"> 2027</span></p>
         <p className="mt-1 text-sm text-paper/80">{event.organizer.department} · DIU</p>
@@ -83,7 +84,7 @@ export function Ticket({ ticket, participant, photo, segments = [], className }:
       <div className="relative grid grid-cols-[auto_1fr] items-center gap-5 px-6 pb-6">
         <div className="relative grid size-[132px] place-items-center rounded-2xl border border-ink/15 bg-white p-2">
           {ui.scannable ? (
-            <QRCodeSVG value={qrPayload(ticket)} size={116} level="M" marginSize={0} title="Ticket QR code (demo credential only)" />
+            <QRCodeSVG value={qrPayload(ticket)} size={116} level="M" marginSize={0} title={DEMO_MODE ? "Ticket QR code (demo credential only)" : "Ticket QR code"} />
           ) : (
             <>
               <div aria-hidden className="grid size-full grid-cols-6 gap-0.5 opacity-15 blur-[2px]">
@@ -104,7 +105,7 @@ export function Ticket({ ticket, participant, photo, segments = [], className }:
 
       <footer className="relative border-t border-ink/10 bg-paper px-6 py-3 text-xs text-ink/65">
         <p>{ui.note}</p>
-        <p className="mt-1 font-bold text-ink">DEMO TICKET · NOT VALID FOR ENTRY</p>
+        {DEMO_MODE && <p className="mt-1 font-bold text-ink">DEMO TICKET · NOT VALID FOR ENTRY</p>}
       </footer>
     </article>
   );

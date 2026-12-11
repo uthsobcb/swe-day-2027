@@ -10,6 +10,9 @@ import { AlertTriangle, Inbox, Loader2, Lock, RotateCcw, X, FlaskConical } from 
 import { cn } from "@/lib/accent";
 import { initials, titleCase } from "@/lib/platform-utils";
 import { useDemoStore } from "@/stores/demo-store";
+import { useSessionStore } from "@/stores/session-store";
+import { refreshSession } from "@/services/http";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 /* ───────── Button ───────── */
 const btnBase =
@@ -70,7 +73,7 @@ const statusTone: Record<string, Tone> = {
 const statusLabel: Record<string, string> = {
   checked_in: "Checked in", registration_pending: "Registration pending", payment_pending: "Payment pending", verification_pending: "Verification pending",
   pending_approval: "Pending approval", not_started: "Not started", under_review: "Under review", changes_requested: "Changes requested",
-  correction_requested: "Correction requested", pending_verification: "Email unverified", not_open: "Not open",
+  correction_requested: "Correction requested", pending_verification: "Email unverified", not_open: "Not open", not_required: "No payment needed",
 };
 export const labelFor = (s: string) => statusLabel[s] ?? titleCase(s);
 
@@ -402,6 +405,7 @@ export function SearchInput({ value, onChange, placeholder = "Search…", label 
 
 /* ───────── Demo labelling ───────── */
 export function DemoBanner({ children, className }: { children?: ReactNode; className?: string }) {
+  if (!DEMO_MODE) return null;
   return (
     <div role="note" className={cn("flex items-start gap-2.5 rounded-xl border border-dashed border-ink/30 bg-yellow/30 px-3.5 py-2.5 text-xs text-ink/80", className)}>
       <FlaskConical className="mt-px size-4 shrink-0" aria-hidden />
@@ -423,9 +427,13 @@ export function Notice({ tone = "info", title, children, className, action }: { 
   );
 }
 
-/** Mounts once per app shell: rehydrates the persisted demo store on the client. */
+/** Mounts once per app shell: loads the live session, or rehydrates the persisted demo store. */
 export function DemoStoreHydrator() {
   useEffect(() => {
+    if (!DEMO_MODE) {
+      if (!useSessionStore.getState().hydrated) void refreshSession().catch(() => useSessionStore.setState({ hydrated: true, session: null }));
+      return;
+    }
     const p = useDemoStore.persist;
     const done = () => useDemoStore.setState({ hydrated: true });
     if (p.hasHydrated()) done();

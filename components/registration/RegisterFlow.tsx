@@ -15,6 +15,7 @@ import { SegmentArt } from "@/components/illustrations/SegmentArt";
 import { Announce } from "@/components/ui/primitives";
 import { api, ServiceError } from "@/services";
 import { useDemoStore } from "@/stores/demo-store";
+import { DEMO_MODE } from "@/lib/demo-mode";
 import { PhotoPicker } from "@/features/portal-core/PhotoCropper";
 import { StrengthMeter } from "@/features/portal-core/password";
 import { Confetti } from "@/features/portal-core/Confetti";
@@ -41,7 +42,7 @@ function Field({ label, name, register, errors, type = "text", autoComplete, pla
   );
 }
 
-type Done = { ref: string; passNo: string; approved: boolean; email: string; passwordless: boolean };
+type Done = { ref: string; passNo: string | null; approved: boolean; email: string; passwordless: boolean };
 
 export function RegisterFlow({ preselect }: { preselect?: string }) {
   const [step, setStep] = useState(0);
@@ -87,17 +88,21 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
       const { participant, ticket } = await api.registerParticipant({
         fullName: data.fullName, studentId: data.studentId || "—", email: data.email, phone: data.phone, department: data.department, university: data.university,
         batch: data.batch || "—", category: data.category, segments: data.segments, tshirt: data.tshirt, dietary: data.dietary, accessibility: data.accessibility, authMethod: data.authMethod,
+        // Live mode sends it once to be hashed server-side; the demo service ignores it.
+        ...(DEMO_MODE ? {} : { password: data.password }),
       });
-      // password is intentionally dropped here — the demo never stores it
+      // Clear the password from form state either way.
       setValue("password", "");
       setValue("confirm", "");
       if (photo) useDemoStore.setState((s) => ({ ephemeral: { ...s.ephemeral, photos: { ...s.ephemeral.photos, [participant.id]: photo } } }));
-      if (data.simulatePayment) await api.simulateApproval(participant.id);
-      setDone({ ref: participant.ref, passNo: ticket.passNo, approved: data.simulatePayment, email: data.email, passwordless: data.authMethod === "passwordless" });
+      const simulate = DEMO_MODE && data.simulatePayment;
+      if (simulate) await api.simulateApproval(participant.id);
+      setDone({ ref: participant.ref, passNo: ticket?.passNo ?? null, approved: simulate, email: data.email, passwordless: data.authMethod === "passwordless" });
       window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
     } catch (e) {
       if (e instanceof ServiceError && e.code === "conflict") {
-        setError("email", { message: e.message });
+        const field = e.details.some((d) => d.path?.includes("studentId")) ? "studentId" : "email";
+        setError(field, { message: e.message });
         setDir(-1);
         setStep(0);
       }
@@ -109,10 +114,10 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
 
   return (
     <form onSubmit={onSubmit} noValidate className="relative">
-      <div role="note" className="mb-8 flex items-start gap-3 rounded-2xl border-[2.5px] border-dashed border-ink bg-yellow p-4">
+      {DEMO_MODE && <div role="note" className="mb-8 flex items-start gap-3 rounded-2xl border-[2.5px] border-dashed border-ink bg-yellow p-4">
         <FlaskConical className="mt-0.5 size-5 shrink-0" />
         <p><strong>Demo registration.</strong> Registration hasn&apos;t officially opened. This creates a fictional demo account stored only in this browser. Please don&apos;t enter real personal information.</p>
-      </div>
+      </div>}
 
       <ol className="mb-10 grid grid-cols-5 gap-2" aria-label="Registration progress">
         {steps.map((s, i) => (
@@ -235,9 +240,9 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                   <Field label="Confirm password" name="confirm" type="password" autoComplete="new-password" register={register} errors={errors} />
                 </div>
               ) : (
-                <p className="rounded-2xl border-[2.5px] border-dashed border-ink p-4 text-sm">We&apos;ll use <strong>{v.email || "your email"}</strong> for sign-in links. In this demo no email is sent.</p>
+                <p className="rounded-2xl border-[2.5px] border-dashed border-ink p-4 text-sm">We&apos;ll use <strong>{v.email || "your email"}</strong> for your activation link{DEMO_MODE ? ". In this demo no email is sent" : ": open it to set your password"}.</p>
               )}
-              <p className="text-xs text-ink/60">Demo: your password is checked here and then discarded. It is never saved, not even in this browser.</p>
+              <p className="text-xs text-ink/60">{DEMO_MODE ? "Demo: your password is checked here and then discarded. It is never saved, not even in this browser." : "Your password is sent once over a secure connection and stored only as a one-way hash."}</p>
             </div>
           )}
 
@@ -263,10 +268,10 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                   </div>
                   <Announce>Payment details will be announced</Announce>
                 </div>
-                <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border-2 border-dashed border-ink/50 bg-yellow/40 p-3 text-sm">
+                {DEMO_MODE && <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border-2 border-dashed border-ink/50 bg-yellow/40 p-3 text-sm">
                   <input type="checkbox" {...register("simulatePayment")} className="mt-0.5 size-5 accent-blue" />
                   <span><strong>Simulate payment &amp; approval (demo)</strong><br />Instantly marks this fictional registration as paid and approved so you can see a valid ticket. No money moves, no gateway is contacted. Leave unchecked to see the pending flow.</span>
-                </label>
+                </label>}
               </div>
               {(["terms", "privacy"] as const).map((k) => (
                 <div key={k}>
@@ -314,11 +319,11 @@ function Confirmation({ done }: { done: Done }) {
     <div className="relative" role="status">
       <Confetti />
       <div className="enter-pop rounded-[2rem] border-[3px] border-ink bg-lime p-8 shadow-hard">
-        <p className="mono-label flex items-center gap-2"><PartyPopper className="size-4" /> Account created · demo</p>
+        <p className="mono-label flex items-center gap-2"><PartyPopper className="size-4" /> Account created{DEMO_MODE ? " · demo" : ""}</p>
         <h2 className="font-display mt-3 text-[clamp(3rem,9vw,6rem)] leading-[0.85] font-bold">YOU&apos;RE IN!</h2>
         <dl className="mt-6 grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border-2 border-ink bg-paper p-4"><dt className="mono-label text-ink/60">Registration reference</dt><dd className="font-mono text-xl font-bold">{done.ref}</dd></div>
-          <div className="rounded-2xl border-2 border-ink bg-paper p-4"><dt className="mono-label text-ink/60">Pass number</dt><dd className="font-mono text-xl font-bold">{done.passNo}</dd></div>
+          {done.passNo && <div className="rounded-2xl border-2 border-ink bg-paper p-4"><dt className="mono-label text-ink/60">Pass number</dt><dd className="font-mono text-xl font-bold">{done.passNo}</dd></div>}
         </dl>
         <div className="mt-5 rounded-2xl border-2 border-ink bg-paper p-4 text-sm">
           {done.approved ? (
@@ -326,7 +331,7 @@ function Confirmation({ done }: { done: Done }) {
           ) : (
             <p><strong>Your ticket is pending.</strong> Organizers review every registration. Your QR code appears once your registration is approved and payment is verified. We&apos;ll notify you in the portal.</p>
           )}
-          <p className="mt-2 text-ink/65">{done.passwordless ? "Sign in any time with an email link" : "Sign in with your email and password"} at <strong>{done.email}</strong>. Next: verify your email (demo code on the verification page).</p>
+          <p className="mt-2 text-ink/65">{done.passwordless ? "Open the activation link we emailed to set your password" : "Sign in with your email and password"} at <strong>{done.email}</strong>. Next: {DEMO_MODE ? "verify your email (demo code on the verification page)." : "confirm your email with the link we just sent."}</p>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
           <Link href="/portal/ticket" className="font-display inline-flex h-13 items-center gap-2 rounded-full border-[2.5px] border-ink bg-ink px-6 font-bold text-paper"><Ticket className="size-4" /> View my ticket</Link>

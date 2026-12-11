@@ -1,4 +1,5 @@
 "use client";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -74,7 +75,7 @@ export function LoginView() {
       </form>
       <p className="mt-4 text-center text-sm text-ink/65">New here? <Link href="/register" className="font-semibold text-blue underline">Create an account</Link></p>
 
-      <section aria-labelledby="demo-accounts" className="mt-10">
+      {DEMO_MODE && <section aria-labelledby="demo-accounts" className="mt-10">
         <h2 id="demo-accounts" className="mono-label text-ink/60">Demo accounts · one click</h2>
         <ul className="mt-3 grid gap-2">
           {personas.map((p) => {
@@ -94,7 +95,7 @@ export function LoginView() {
             );
           })}
         </ul>
-      </section>
+      </section>}
     </>
   );
 }

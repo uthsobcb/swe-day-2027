@@ -1,11 +1,13 @@
 import { env } from "@/server/config/env";
 import { processOutbox } from "@/server/integrations/queue/outbox";
+import { releaseExpiredReservations } from "@/server/modules/registration/registration.service";
 import { safeEqual } from "@/server/security/token";
 import { AppError, notFound } from "@/server/utils/errors";
 import { route } from "@/server/utils/response";
 
 const jobs: Record<string, () => Promise<unknown>> = {
   outbox: () => processOutbox(50),
+  reservations: () => releaseExpiredReservations(),
 };
 
 /**

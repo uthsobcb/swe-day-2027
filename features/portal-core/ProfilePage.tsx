@@ -5,6 +5,7 @@ import { KeyRound, Lock, Save } from "lucide-react";
 import { api } from "@/services";
 import { useAction, useServiceQuery, useSession } from "@/hooks/use-service";
 import { useDemoStore } from "@/stores/demo-store";
+import { DEMO_MODE } from "@/lib/demo-mode";
 import { Async, Button, Card, CardHeader, ConfirmButton, DemoBanner, EmptyState, Field, LoadingBlock, PageHeader, StatusPill, inputCls } from "@/components/ui/app-kit";
 import { toast } from "@/components/ui/toast";
 import { PhotoPicker } from "./PhotoCropper";
@@ -134,7 +135,7 @@ function PasswordCard() {
     const issue = checkPassword(next, confirm);
     setErr(issue ? { [issue.field]: issue.message } : {});
     if (issue) return;
-    const ok = await run("pw", () => api.changePassword(cur, next), "Password changed (demo: nothing stored)");
+    const ok = await run("pw", () => api.changePassword(cur, next), DEMO_MODE ? "Password changed (demo: nothing stored)" : "Password changed. Other devices were signed out.");
     if (ok !== undefined) { setCur(""); setNext(""); setConfirm(""); }
   };
   return (

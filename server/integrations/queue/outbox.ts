@@ -41,7 +41,7 @@ export async function processOutbox(limit = 25): Promise<{ processed: number; fa
         $or: [{ status: "pending" }, { status: "processing", lockedUntil: { $lt: now } }],
       },
       { $set: { status: "processing", lockedUntil: new Date(now.getTime() + LEASE_MS) }, $inc: { attempts: 1 } },
-      { sort: { nextAttemptAt: 1 }, new: true },
+      { sort: { nextAttemptAt: 1 }, returnDocument: "after" },
     ).lean();
     if (!job) break;
     try {

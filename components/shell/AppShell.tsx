@@ -12,6 +12,7 @@ import { api } from "@/services";
 import { Avatar, Button, DemoStoreHydrator, LoadingBlock, PermissionDenied, inputCls, labelFor, StatusPill } from "@/components/ui/app-kit";
 import { Toaster } from "@/components/ui/toast";
 import { DemoSwitcher } from "./DemoSwitcher";
+import { DEMO_MODE } from "@/lib/demo-mode";
 import { Logo } from "@/components/ui/primitives";
 import { cn } from "@/lib/accent";
 
@@ -37,7 +38,9 @@ export function AppShell({ app, title, groups, mobileNav, allow, search, childre
   const { hydrated, user, permissions } = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const notifications = useDemoStore((s) => (user ? s.db.notifications.filter((n) => n.userId === user.id && !n.read).length : 0));
+  // ponytail: live unread count arrives with the notifications API (phase 7).
+  const demoUnread = useDemoStore((s) => (user ? s.db.notifications.filter((n) => n.userId === user.id && !n.read).length : 0));
+  const notifications = DEMO_MODE ? demoUnread : 0;
 
   useEffect(() => setDrawer(false), [pathname]);
 
@@ -91,7 +94,7 @@ export function AppShell({ app, title, groups, mobileNav, allow, search, childre
       <div className="mx-auto max-w-md py-16 text-center">
         <p className="mono-label text-blue">Session expired</p>
         <h1 className="font-display mt-2 text-3xl font-bold">You&apos;re signed out</h1>
-        <p className="mt-2 text-ink/65">Log in again to continue. Your demo data is still here.</p>
+        <p className="mt-2 text-ink/65">Log in again to continue.{DEMO_MODE ? " Your demo data is still here." : ""}</p>
         <div className="mt-6 flex justify-center gap-2">
           <Button href={`/login?next=${encodeURIComponent(pathname)}`}>Log in</Button>
           <Button variant="secondary" href="/">Back to site</Button>
@@ -151,7 +154,7 @@ export function AppShell({ app, title, groups, mobileNav, allow, search, childre
           <span className="font-display font-bold md:hidden">{title}</span>
           <div className="ml-auto flex items-center gap-2">
             {search && user && allow(user.role) && <GlobalSearch onPick={(id) => router.push(`/admin/registrations/${id}`)} />}
-            <DemoSwitcher />
+            {DEMO_MODE && <DemoSwitcher />}
             {app === "portal" && user && (
               <Link href="/portal/notifications" className="relative rounded-full p-2 hover:bg-ink/5" aria-label={`Notifications, ${notifications} unread`}>
                 <Bell className="size-5" />

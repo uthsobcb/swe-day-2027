@@ -1,5 +1,6 @@
 "use client";
 
+import { DEMO_MODE } from "@/lib/demo-mode";
 import { useEffect, useRef, useState } from "react";
 import { Copy, Download, Eye, Maximize2, Minimize2, Printer, QrCode, ShieldCheck } from "lucide-react";
 import { api } from "@/services";
@@ -70,7 +71,9 @@ export function TicketPage() {
         description="Show the QR code at each checkpoint on the day: entry, lunch, T-shirt and concert."
         actions={
           <>
-            <Button variant="secondary" size="sm" icon={<Download className="size-4" />} onClick={() => window.print()} disabled={!t}>Download PDF (print → Save as PDF)</Button>
+            {DEMO_MODE
+              ? <Button variant="secondary" size="sm" icon={<Download className="size-4" />} onClick={() => window.print()} disabled={!t}>Download PDF (print → Save as PDF)</Button>
+              : <Button variant="secondary" size="sm" icon={<Download className="size-4" />} onClick={() => window.open("/api/v1/tickets/me/pdf", "_self")} disabled={t?.status !== "valid" && t?.status !== "checked_in"}>Download PDF</Button>}
             <Button variant="secondary" size="sm" icon={<Printer className="size-4" />} onClick={() => window.print()} disabled={!t}>Print</Button>
             <Button variant="secondary" size="sm" icon={<Maximize2 className="size-4" />} onClick={fullscreen} disabled={!t}>Fullscreen</Button>
             <Button variant="secondary" size="sm" icon={<Copy className="size-4" />} onClick={copy} disabled={!t}>Copy reference</Button>
@@ -131,7 +134,7 @@ export function TicketPage() {
             <div className="p-5"><PhotoPicker name={p.fullName} value={photo} onChange={(d) => { setPhoto(d); toast(d ? "Photo added to your ticket (this session only)" : "Photo removed", "success"); }} /></div>
           </Card>
 
-          <Card>
+          {DEMO_MODE && <Card>
             <CardHeader title={<span className="flex items-center gap-2"><Eye className="size-4" /> Preview other states</span>} description="Demo preview. See how each ticket state looks. Does not change your ticket." />
             <div className="flex flex-wrap gap-1.5 p-4" role="radiogroup" aria-label="Preview ticket state">
               <button role="radio" aria-checked={!preview} onClick={() => setPreview(null)} className={cn("rounded-full border px-3 py-1 text-xs font-semibold", !preview ? "border-ink bg-ink text-paper" : "border-ink/20 hover:border-ink")}>My real ticket</button>
@@ -139,14 +142,14 @@ export function TicketPage() {
                 <button key={s} role="radio" aria-checked={preview === s} onClick={() => setPreview(s)} className={cn("rounded-full border px-3 py-1 text-xs font-semibold", preview === s ? "border-ink bg-yellow" : "border-ink/20 hover:border-ink")}>{labelFor(s)}</button>
               ))}
             </div>
-          </Card>
+          </Card>}
 
           <Notice tone="info" title={<span className="flex items-center gap-2"><QrCode className="size-4" /> What&apos;s in the QR code?</span>}>
-            Only an opaque demo credential (a random code). No name, phone, email or student ID. Volunteers look the code up to verify you. Pending, suspended or cancelled tickets show no QR code.
+            Only an opaque {DEMO_MODE ? "demo " : ""}credential (a random code). No name, phone, email or student ID. Volunteers look the code up to verify you. Pending, suspended or cancelled tickets show no QR code.
           </Notice>
-          <Notice tone="warning" title={<span className="flex items-center gap-2"><ShieldCheck className="size-4" /> Development ticket</span>}>
+          {DEMO_MODE && <Notice tone="warning" title={<span className="flex items-center gap-2"><ShieldCheck className="size-4" /> Development ticket</span>}>
             Every ticket in this demo carries a DEMO · NOT VALID FOR ENTRY watermark. It will not admit anyone.
-          </Notice>
+          </Notice>}
           <DemoBanner />
         </div>
       </div>

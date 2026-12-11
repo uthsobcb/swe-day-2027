@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { feeFor, windowOpen } from "@/server/modules/event/event.service";
+import { segmentEligible, segmentRegistrationOpen, TRANSITIONS } from "@/server/modules/registration/registration.service";
+import { findConflicts } from "@/server/modules/schedule/schedule.service";
+
+const now = new Date("2027-01-10T00:00:00Z");
+const ev = (fee: Record<string, number>) => ({ feeConfiguration: { byCategory: fee } }) as never;
+
+describe("registration rules", () => {
+  it("windows honour the switch and both timestamps", () => {
+    expect(windowOpen(true, null, null, now)).toBe(true);
+    expect(windowOpen(false, null, null, now)).toBe(false);
+    expect(windowOpen(true, new Date("2027-01-11"), null, now)).toBe(false);
+    expect(windowOpen(true, null, new Date("2027-01-09"), now)).toBe(false);
+  });
+
+  it("segments must be published and open", () => {
+    const base = { publicationStatus: "published", lifecycleStatus: "registrationOpen", registrationOpensAt: null, registrationClosesAt: null } as const;
+    expect(segmentRegistrationOpen(base, now)).toBe(true);
+    expect(segmentRegistrationOpen({ ...base, publicationStatus: "draft" }, now)).toBe(false);
+    expect(segmentRegistrationOpen({ ...base, lifecycleStatus: "upcoming" }, now)).toBe(false);
+  });
+
+  it("eligibility: empty list means everyone", () => {
+    expect(segmentEligible({ eligibilityRules: { categories: [] } }, "guest")).toBe(true);
+    expect(segmentEligible({ eligibilityRules: { categories: ["student"] } }, "guest")).toBe(false);
+  });
+
+  it("fees come from configuration only; unknown or invalid amounts are free", () => {
+    expect(feeFor(ev({ student: 50000 }), "student")).toEqual({ amountMinorUnits: 50000, rule: "category:student" });
+    expect(feeFor(ev({ student: 50000 }), "faculty").amountMinorUnits).toBe(0);
+    expect(feeFor(ev({ student: 12.5 }), "student").amountMinorUnits).toBe(0);
+  });
+
+  it("the state machine has no path out of rejected or cancelled", () => {
+    const sources = new Set(Object.values(TRANSITIONS).flat());
+    expect(sources.has("rejected" as never)).toBe(false);
+    expect(sources.has("cancelled" as never)).toBe(false);
+  });
+
+  it("detects overlaps between different segments only", () => {
+    const a = { id: "hack", localStartTime: "09:00", localEndTime: "16:00", segments: ["ai-hackathon"] };
+    const finals = { id: "finals", localStartTime: "15:30", localEndTime: "16:00", segments: ["ai-hackathon"] };
+    const futsal = { id: "futsal", localStartTime: "09:00", localEndTime: "16:00", segments: ["futsal"] };
+    const band = { id: "band", localStartTime: "16:00", localEndTime: "18:30", segments: ["live-band"] };
+    expect(findConflicts([a, finals, futsal, band])).toEqual([["hack", "futsal"], ["finals", "futsal"]]);
+  });
+});

@@ -40,6 +40,8 @@ const schema = z
     ENABLE_PAYMENTS: flag,
     ENABLE_CERTIFICATES: flag,
     ENABLE_DEMO_MODE: flag,
+    /** Client build flag; read here only so production refuses to start with the demo UI. */
+    NEXT_PUBLIC_DEMO_MODE: flag,
   })
   .superRefine((e, ctx) => {
     const need = (on: boolean, feature: string, keys: (keyof typeof e)[]) => {
@@ -51,6 +53,7 @@ const schema = z
     need(!!e.AUTH_GOOGLE_ID, "Google sign-in", ["AUTH_GOOGLE_SECRET"]);
     need(!!e.RESEND_API_KEY, "Resend", ["EMAIL_FROM"]);
     if (e.NODE_ENV === "production" && e.ENABLE_DEMO_MODE) ctx.addIssue({ code: "custom", path: ["ENABLE_DEMO_MODE"], message: "demo mode cannot run in production" });
+    if (e.NODE_ENV === "production" && e.NEXT_PUBLIC_DEMO_MODE) ctx.addIssue({ code: "custom", path: ["NEXT_PUBLIC_DEMO_MODE"], message: "the demo UI cannot ship in production" });
     const secrets = [e.AUTH_SECRET, e.TICKET_ENCRYPTION_KEY, e.CRON_SECRET, e.PAYMENT_WEBHOOK_SECRET].filter(Boolean);
     if (new Set(secrets).size !== secrets.length) ctx.addIssue({ code: "custom", path: ["AUTH_SECRET"], message: "each secret must be a different value" });
   });

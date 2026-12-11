@@ -17,7 +17,7 @@ export type ReferenceKind = keyof typeof FORMATS;
  * Inside a transaction an aborted attempt may leave a gap; gaps are harmless.
  */
 export async function nextReference(kind: ReferenceKind, session?: ClientSession): Promise<string> {
-  const c = await Counter.findOneAndUpdate({ _id: kind }, { $inc: { seq: 1 } }, { upsert: true, new: true, session }).lean();
+  const c = await Counter.findOneAndUpdate({ _id: kind }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after", session }).lean();
   const [prefix, width] = FORMATS[kind];
   return prefix + String(c!.seq).padStart(width, "0");
 }

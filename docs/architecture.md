@@ -70,15 +70,79 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 | judges, rubrics, evaluations, results | `/admin/judges`, `/judge/*`, `/admin/rubrics/*`, results | 6 |
 | announcements, schedule, certificates, analytics | `/admin/announcements`, `/admin/schedule`, `/certificates/*`, `/admin/analytics/*` | 7 |
 
+## Registration model (phase 2)
+
+- **One active registration** per participant and event, enforced by a partial unique index on `{eventId, participantId}` for `draft|pending|confirmed`.
+- **State machine** (`TRANSITIONS` in `registration.service.ts`): `draft → pending` (submit), `pending → confirmed | rejected`, `draft|pending|confirmed → cancelled`. A correction request keeps `pending` and sets `verificationStatus = correctionRequested`. The participant resubmits through the same `/submit` endpoint. Every transition is a conditional `findOneAndUpdate` on the expected current status, appends to `statusHistory`, and writes an audit record in the same transaction. PATCH can only change a draft's segment selection.
+- **Status fields are independent:** `registrationStatus`, `paymentStatus` (`notRequired|pending|verified|waived|rejected|refunded`) and `verificationStatus`.
+- **Confirmation** requires: pending status, no outstanding correction, payment `notRequired|verified|waived`, a verified email (if the event requires one), and an active account. With `manualApprovalRequired = false` it happens automatically on submit or on email verification. Otherwise a `registration.approve` holder confirms it. Segment registrations whose segment needs no approval are approved with it, and a confirmation email is queued.
+- **Capacity:** `EventSettings.reservedCount` and `Segment.reservedCount` change only by conditional `$inc` (`reservedCount < limit`) inside the transaction, so concurrent requests can never overbook. Drafts hold nothing. Submitting reserves the event seat and segment seats. Reject and cancel release them. An unpaid pending registration releases its seat after `reservationHoldHours` (default 72) via `/api/v1/cron/reservations`.
+- **Windows:** registration is open only when the switch is on **and** server time is inside the configured `opensAt/closesAt`. A segment additionally needs `publicationStatus = published` and `lifecycleStatus = registrationOpen`, so a stale status can never extend a deadline.
+- **Fees** come only from `EventSettings.feeConfiguration.byCategory` (integer minor units, BDT default). They are snapshotted on submit. Nothing is configured yet, so every registration is currently free (`notRequired`).
+- **Profile:** participants can edit contact and preference fields at any time. Identity fields (`fullName`, `studentId`, `university`, `participantCategory`) lock once organizers verify the registration.
+
+## Tickets and check-in (phase 3)
+
+- **Issuance:** `confirmRegistration` issues the ticket in the same transaction, after every precondition has passed. A unique index on `registrationId` allows one ticket per registration. Cancelling a confirmed registration revokes its ticket.
+- **Credential:** a 256-bit random token. The QR carries `SWE27:<token>`. The database holds `sha256(token)` for lookup and an AES-256-GCM copy, bound to the ticket id and version, under `TICKET_ENCRYPTION_KEY`, so the owner can print it again. Only the owner's `/tickets/me` returns the payload, and only while the ticket is active. Staff responses never include the token, its hash or the ciphertext.
+- **Reissue** rotates the credential on the same ticket and bumps `credentialVersion`. The old hash moves to `previousCredentialHashes`, so an old print scans as `REVOKED_TICKET`. Check-ins and entitlements are keyed by registration, so a reissue can't reset lunch or a T-shirt.
+- **Verify, then confirm:** `/check-ins/verify` runs every rule and records nothing. It returns one of these codes:
+  - `VALID`, `ALREADY_CHECKED_IN`, `ALREADY_COLLECTED`
+  - `INVALID_TICKET`, `REVOKED_TICKET` (also covers suspended tickets), `EXPIRED_TICKET`
+  - `REGISTRATION_PENDING`, `NOT_ELIGIBLE`, `CHECKPOINT_CLOSED`
+  - `CHECKPOINT_ACCESS_DENIED` is returned as HTTP 403.
+
+  `/check-ins/confirm` re-runs the same rules inside a transaction, then records the check-in. A refused confirm returns 409 with the code in `details[0].message`.
+- **Duplicate prevention:**
+  - Single-use checkpoints rely on a unique index on `CheckIn {registrationId, checkpointId, useNumber}`.
+  - Resource checkpoints use `Entitlement.consumedQuantity`, which only moves by a conditional `$inc` below `allocatedQuantity`. The allocation is the checkpoint's `maximumUses`, or 1.
+  - A client-supplied `idempotencyKey` makes retries return the original record.
+  - Concurrency tests cover six simultaneous scans at entry and at lunch: exactly one succeeds.
+- **Manual entry:** staff may type a ticket reference (`SWE-T-…`) or a participant reference (`SWE-P-…`). The check-in is recorded with method `manual`. Name search (`/check-ins/search`) is open to checkpoint staff only and returns a minimal card.
+- **Checkpoints** are seeded: main entry, competition venue, lunch, T-shirt and concert. Organizers manage them through `/admin/checkpoints`, which needs the new `checkpoint.manage` permission. Volunteers are scoped to the checkpoints in their role assignment.
+- **Network failure:** the scanner shows "could not verify, do not admit" and never assumes success. There is no offline mode.
+
+## Running locally
+
+```
+cp .env.example .env.local          # fill the three secrets and MONGODB_URI (replica set)
+npm run db:indexes && npm run db:seed -- --dev && npm run admin:create -- --email you@example.com --name "You"
+npm run dev                         # live mode; set NEXT_PUBLIC_DEMO_MODE=true for the old in-browser demo
+```
+
+Emails are printed to the server log in development (no `RESEND_API_KEY`). Run the outbox with `curl -H "authorization: Bearer $CRON_SECRET" localhost:3000/api/v1/cron/outbox`.
+
 ## Phase status
 
-**Phase 1 (done):** env validation, connection, core models (User, Participant, RoleAssignment, AuditLog, Counter, AuthToken, RateLimitBucket, Outbox, EventSettings), index script, admin bootstrap, error/response/logging utilities, Auth.js authentication, authorization helpers, auth API, health endpoints, outbox and email, security headers.
+**Phase 1 (done):** env validation, connection, core models, index script, admin bootstrap, error, response and logging utilities, Auth.js authentication, authorization helpers, auth API, health endpoints, outbox and email, security headers.
 
-**Known gaps, deliberately deferred:**
-- `requireTeamMembership`, `requireJudgeAssignment` and `requireEventScope` arrive with the Team, JudgeAssignment and multi-event models (phases 4, 6). The `requireOwnership` pattern they build on is in place.
-- The frontend still runs on the mock service. The auth API is ready, but switching only the login screen would split the session between two systems, so the swap happens with the HTTP `EventService` in Phase 2.
-- The verify-email screen collects a 6-digit code, while the backend sends a link token. Phase 2 makes the screen read `?token=`.
-- "Email me a sign-in link" sign-up is implemented as an activation link that sets a password. True magic-link login is not built.
-- Google sign-in is not wired. It's optional, and safe account linking needs a verified-email flow.
-- The CSP covers framing, base URI, form action and objects only. A full script-src policy needs nonces for GSAP and Next inline scripts.
-- `db:seed` and `db:migrate` arrive in Phase 2, when there is event data to seed.
+**Phase 2 (done):**
+- Models: Venue, Segment, ScheduleActivity, Registration, SegmentRegistration.
+- `db:seed` is idempotent and preserves organizer edits. `db:migrate` records each migration it applies and skips destructive ones unless confirmed. Its migration list is empty for now.
+- Public API (event, segments, schedule, venues, speakers, sponsors, registration-status) is cached with a `'use cache'` tag.
+- Registration API, including sign-up and registration in one transaction.
+- Participant API: profile, dashboard, segments, schedule with conflict detection.
+- Segment register and withdraw.
+- Admin registrations: filtered and searched list, detail, approve, reject, correction, cancel, per-record bulk actions. Admin participant detail.
+- Frontend: `services/http.ts` live `EventService`, session store, live verify-email, activation and reset links. Demo-only UI is hidden unless `NEXT_PUBLIC_DEMO_MODE=true`, which production refuses.
+
+**Phase 3 (done):**
+- Models: Ticket, Checkpoint, CheckIn, Entitlement.
+- Ticket API: own ticket, PDF and status; admin list, detail, suspend, revoke, reactivate and reissue.
+- Check-in API: assigned checkpoints, verify, confirm, recent, stats and search; checkpoint admin.
+- Frontend: live ticket page with server-generated PDF download, scanner, ticket admin and participant detail ticket. The demo watermark and demo hints show only in demo mode.
+
+**Known gaps:**
+- Phase 3:
+  - The PDF uses a standard font, so characters outside Latin-1 (for example Bangla names) are dropped from the PDF. The HTML ticket shows them.
+  - The scanner's checkpoint picker is the static list in `config/demo.ts`, matched to the seeded slugs. A volunteer who picks a checkpoint they aren't assigned to gets a permission error.
+  - There is no admin UI for checkpoints or for manual entitlement corrections yet; the checkpoint API exists.
+  - The live-operations dashboard (`/admin/live/*`) is phase 5.
+  - The ticket venue shows "To be announced" until `config/event.ts` has a venue.
+- Live-mode screens for later phases (teams, submissions, notifications, results, certificates and most admin screens) show "isn't connected to the live system yet". Their methods throw `unavailable` from `services/http.ts`, and each phase removes its entries from `LATER`.
+- The admin registrations table fetches every page, because the existing table filters client-side. Move the filters to the API if numbers grow far past ~2,000.
+- `getSegments({ includeUnpublished })` returns published segments only until the admin segment API (phase 5).
+- The unread-notification badge shows 0 in live mode until phase 7.
+- Profile photos are local previews only. Uploads arrive with storage, and the initials avatar is used meanwhile.
+- UI flows were verified through the API and a production build, not by clicking through a browser. Playwright end-to-end tests are phase 8.
+- `requireTeamMembership`, `requireJudgeAssignment` and `requireEventScope` arrive with their models (phases 4 and 6). Google sign-in and a strict script CSP are still open from phase 1.
