@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ClipboardList, CreditCard, Megaphone, QrCode, Ticket, Users, FileText, Gavel, UsersRound, Gauge } from "lucide-react";
 import { api } from "@/services";
+import { DEMO_MODE } from "@/lib/demo-mode";
 import { useServiceQuery, useSession } from "@/hooks/use-service";
 import { Async, Button, Card, CardHeader, DemoBanner, Notice, PageHeader, Progress, Skeleton, Stat, labelFor } from "@/components/ui/app-kit";
 import { ChartCard, chartColors, statusColor } from "@/features/admin-ops/ui";
@@ -46,7 +47,7 @@ export default function AdminDashboard() {
                 <Stat label="Registrations" value={t.registrations} icon={<ClipboardList className="size-4" />} hint={`${t.pending} awaiting review`} />
                 <Stat label="Confirmed" value={t.confirmed} icon={<Users className="size-4" />} accent="bg-lime/40" hint="Approved registrations" />
                 <Stat label="Payments verified" value={t.paymentsVerified} icon={<CreditCard className="size-4" />} hint={`${t.paymentsPending} pending verification`} />
-                <Stat label="Tickets issued" value={t.ticketsIssued} icon={<Ticket className="size-4" />} hint={`${t.checkedIn} checked in (rehearsal data)`} />
+                <Stat label="Tickets issued" value={t.ticketsIssued} icon={<Ticket className="size-4" />} hint={`${t.checkedIn} checked in${DEMO_MODE ? " (rehearsal data)" : ""}`} />
                 <Stat label="Active teams" value={t.activeTeams} icon={<UsersRound className="size-4" />} />
                 <Stat label="Submissions" value={t.submissions} icon={<FileText className="size-4" />} hint="Submitted, excluding drafts" />
                 <Stat label="Pending evaluations" value={t.pendingEvaluations} icon={<Gavel className="size-4" />} accent={t.pendingEvaluations ? "bg-yellow/40" : "bg-white"} />
@@ -140,7 +141,7 @@ export default function AdminDashboard() {
 
                 <ChartCard
                   title="Payment status"
-                  summary={a.paymentStatus.map((s) => `${labelFor(s.name)} ${s.count}`).join(", ") + ". Sample amounts only."}
+                  summary={a.paymentStatus.map((s) => `${labelFor(s.name)} ${s.count}`).join(", ") + (DEMO_MODE ? ". Sample amounts only." : ".")}
                   table={{ columns: ["Status", "Count"], rows: a.paymentStatus.map((s) => [labelFor(s.name), s.count]) }}
                 >
                   <ResponsiveContainer>
@@ -176,7 +177,7 @@ export default function AdminDashboard() {
 
                 <ChartCard
                   className="lg:col-span-2"
-                  title="Check-ins by hour (rehearsal data)"
+                  title={DEMO_MODE ? "Check-ins by hour (rehearsal data)" : "Check-ins by hour"}
                   summary={a.checkInsByHour.length ? `${t.checkedIn} main-entry check-ins; busiest hour ${[...a.checkInsByHour].sort((x, y) => y.count - x.count)[0].hour}.` : "No check-ins yet."}
                   height={220}
                   table={{ columns: ["Hour", "Check-ins"], rows: a.checkInsByHour.map((h) => [h.hour, h.count]) }}

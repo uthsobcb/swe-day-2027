@@ -42,6 +42,7 @@ export function segmentDto(s: SegmentLean, venueKeys: Map<string, string>, now =
     rules: s.rules,
     resources: s.resources.map((r) => ({ label: r.label, url: r.url })),
     externalUrl: s.externalUrl,
+    fee: { amountMinorUnits: s.feeMinorUnits ?? 0, chargedOn: s.feeChargedOn ?? "registration" },
     lifecycleStatus: s.lifecycleStatus,
   };
 }

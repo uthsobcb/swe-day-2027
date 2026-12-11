@@ -9,6 +9,7 @@ import { decrypt, encrypt, hashToken, randomToken } from "@/server/security/toke
 import { conflict, notFound } from "@/server/utils/errors";
 import { nextReference } from "@/server/utils/identifiers";
 import { escapeRegex, pagination } from "@/server/utils/pagination";
+import { userNames } from "@/server/modules/registration/admin-registration.service";
 
 /** QR payload = prefix + opaque 256-bit token. Scanners treat it as data, never as a URL. */
 export const QR_PREFIX = "SWE27:";
@@ -120,6 +121,12 @@ export const applyTicketAction = async (id: string, action: TicketAction, reason
 
 /* ───────── read models ───────── */
 
+/** Replaces user ids in the status history with display names for staff views. */
+async function withNames<T extends { statusHistory: { by?: unknown }[] }>(t: T): Promise<T> {
+  const names = await userNames(t.statusHistory.map((h) => h.by));
+  return { ...t, statusHistory: t.statusHistory.map((h) => ({ ...h, by: h.by ? names.get(String(h.by)) ?? "staff" : "System" })) };
+}
+
 async function checkInSummaries(registrationId: Types.ObjectId) {
   const rows = await CheckIn.find({ registrationId }).sort({ verifiedAt: 1 }).select("checkpointId verifiedAt useNumber").lean();
   const cps = new Map((await Checkpoint.find({ _id: { $in: rows.map((r) => r.checkpointId) } }).select("slug name location").lean()).map((c) => [String(c._id), c]));
@@ -158,7 +165,8 @@ export async function listTickets(params: URLSearchParams) {
     const people = await Participant.find({ $or: [{ fullName: rx }, { studentId: rx }, { participantReference: rx }] }).select("_id").limit(500).lean();
     match.$or = [{ ticketReference: rx }, { participantId: { $in: people.map((x) => x._id) } }];
   }
-  const [rows, total] = await Promise.all([Ticket.find(match).sort(p.sort).skip(p.skip).limit(p.pageSize).lean(), Ticket.countDocuments(match)]);
+  const [raw, total] = await Promise.all([Ticket.find(match).sort(p.sort).skip(p.skip).limit(p.pageSize).lean(), Ticket.countDocuments(match)]);
+  const rows = await Promise.all(raw.map(withNames));
   const [people, checks, cps] = await Promise.all([
     Participant.find({ _id: { $in: rows.map((r) => r.participantId) } }).select("fullName participantCategory participantReference studentId department").lean(),
     CheckIn.find({ registrationId: { $in: rows.map((r) => r.registrationId) } }).select("registrationId checkpointId verifiedAt verifiedBy").lean(),
@@ -178,8 +186,9 @@ export async function listTickets(params: URLSearchParams) {
 
 export async function getTicketAdmin(id: string) {
   if (!Types.ObjectId.isValid(id)) throw notFound("Ticket");
-  const t = await Ticket.findById(id).lean();
-  if (!t) throw notFound("Ticket");
+  const raw = await Ticket.findById(id).lean();
+  if (!raw) throw notFound("Ticket");
+  const t = await withNames(raw);
   const participant = await Participant.findById(t.participantId).select("fullName participantCategory participantReference studentId department").lean();
   return { ...adminView(t), participant, checkIns: await checkInSummaries(t.registrationId) };
 }

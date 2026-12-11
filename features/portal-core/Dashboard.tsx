@@ -234,7 +234,7 @@ function MiniTicket({ ticket, participant, photo }: { ticket: Ticket; participan
     <Link href="/portal/ticket" className="group relative block overflow-hidden rounded-[24px] border-2 border-ink bg-blue text-paper shadow-[var(--shadow-hard)] transition-[translate,box-shadow] hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[var(--shadow-hard-sm)]" aria-label={`Open my ticket, ${ui.headline}`}>
       <div className="flex items-start justify-between gap-3 p-5">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold tracking-widest text-paper/70 uppercase">E-ticket · Demo · not valid for entry</p>
+          <p className="text-[10px] font-bold tracking-widest text-paper/70 uppercase">{DEMO_MODE ? "E-ticket · Demo · not valid for entry" : "E-ticket"}</p>
           <p className="font-display text-2xl leading-none font-bold">SWE-DAY <span className="text-yellow">2027</span></p>
           <div className="mt-4 flex items-center gap-3">
             <Avatar name={participant.fullName} src={photo} size={40} />

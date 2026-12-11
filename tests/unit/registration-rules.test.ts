@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feeFor, windowOpen } from "@/server/modules/event/event.service";
+import { feeFor, registrationFee, windowOpen } from "@/server/modules/event/event.service";
 import { segmentEligible, segmentRegistrationOpen, TRANSITIONS } from "@/server/modules/registration/registration.service";
 import { findConflicts } from "@/server/modules/schedule/schedule.service";
 
@@ -30,6 +30,14 @@ describe("registration rules", () => {
     expect(feeFor(ev({ student: 50000 }), "student")).toEqual({ amountMinorUnits: 50000, rule: "category:student" });
     expect(feeFor(ev({ student: 50000 }), "faculty").amountMinorUnits).toBe(0);
     expect(feeFor(ev({ student: 12.5 }), "student").amountMinorUnits).toBe(0);
+  });
+
+  it("adds per-person segment fees, except segments charged on approval", () => {
+    const e = ev({ student: 50000, faculty: 100000 });
+    const segs = [{ slug: "ai-hackathon", feeMinorUnits: 20000 }, { slug: "futsal", feeMinorUnits: 20000, feeChargedOn: "registration" }, { slug: "project-showcase", feeMinorUnits: 20000, feeChargedOn: "approval" }];
+    expect(registrationFee(e, "student", segs)).toEqual({ amountMinorUnits: 90000, rule: "category:student+segment:ai-hackathon+segment:futsal" });
+    expect(registrationFee(e, "faculty", []).amountMinorUnits).toBe(100000);
+    expect(registrationFee(e, "student", [segs[2]]).amountMinorUnits).toBe(50000);
   });
 
   it("the state machine has no path out of rejected or cancelled", () => {

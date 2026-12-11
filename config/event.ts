@@ -33,7 +33,12 @@ export const event: EventConfig = {
   registration: {
     endpoint: process.env.NEXT_PUBLIC_REGISTRATION_ENDPOINT || null,
     deadline: null,
-    fee: null,
+    // Confirmed by the organizers on 12 Nov 2026. Collection switches on with the payments module.
+    fees: {
+      base: { student: 500, faculty: 1000, alumni: 500, guest: 500, externalParticipant: 500 },
+      perSegment: 200,
+      chargedOnApproval: ["project-showcase"],
+    },
     paymentGateway: null,
   },
   contact: { email: null, phone: null, sponsorship: null },

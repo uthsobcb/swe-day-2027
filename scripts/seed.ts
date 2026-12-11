@@ -85,6 +85,20 @@ async function main() {
       { upsert: true },
     );
   }
+  // Confirmed fees: filled only where none are set yet, so organizer edits are never overwritten.
+  const fees = event.registration.fees;
+  if (fees) {
+    const byCategory = Object.fromEntries(Object.entries(fees.base).map(([k, bdt]) => [k, bdt * 100]));
+    await EventSettings.updateOne({ _id: ev!._id, "feeConfiguration.byCategory": { $in: [{}, null] } }, { $set: { feeConfiguration: { currency: "BDT", byCategory } } });
+    for (const s of segments) {
+      const onApproval = fees.chargedOnApproval.includes(s.slug);
+      await Segment.updateOne(
+        { eventId: ev!._id, slug: s.slug, feeMinorUnits: null },
+        { $set: { feeMinorUnits: fees.perSegment * 100, feeChargedOn: onApproval ? "approval" : "registration", ...(onApproval ? { approvalRequired: true } : {}) } },
+      );
+    }
+  }
+
   const segIds = new Map((await Segment.find({ eventId: ev!._id }).select("slug").lean()).map((s) => [s.slug, s._id]));
   console.log(`segments: ${segIds.size}`);
 

@@ -66,6 +66,13 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
   const { register, formState: { errors, isSubmitting }, setValue, setError, trigger, handleSubmit, control, getValues } = form;
   const v = useWatch({ control }) as Registration;
   const chosen = v.segments ?? [];
+  const feeCfg = event.registration.fees;
+  const fees = feeCfg && (() => {
+    const base = feeCfg.base[({ Student: "student", Faculty: "faculty", Alumni: "alumni", Guest: "guest" } as const)[v.category] ?? "student"];
+    const later = chosen.filter((s) => feeCfg.chargedOnApproval.includes(s));
+    const charged = chosen.length - later.length;
+    return { base, per: feeCfg.perSegment, charged, later, total: base + charged * feeCfg.perSegment };
+  })();
 
   const validateStep = async (s: number) => {
     const ok = await trigger(stepFields[s] as never);
@@ -264,7 +271,8 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="mono-label">Registration fee</p>
-                    <p className="font-display text-2xl font-bold">{event.registration.fee != null ? `৳${event.registration.fee}` : "Not announced yet"}</p>
+                    <p className="font-display text-2xl font-bold">{fees ? `৳${fees.total}` : "Not announced yet"}</p>
+                    {fees && <p className="mt-1 text-sm text-ink/70">৳{fees.base} registration{fees.charged > 0 && <> + ৳{fees.per} × {fees.charged} segment{fees.charged === 1 ? "" : "s"}</>}{fees.later.length > 0 && <>. {fees.later.map((s) => getSegment(s)?.name).join(", ")}: ৳{fees.per} only if your team is selected</>}</p>}
                   </div>
                   <Announce>Payment details will be announced</Announce>
                 </div>

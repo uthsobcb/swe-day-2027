@@ -83,7 +83,9 @@ export function Ticket({ ticket, participant, photo, segments = [], className }:
 
       <div className="relative grid grid-cols-[auto_1fr] items-center gap-5 px-6 pb-6">
         <div className="relative grid size-[132px] place-items-center rounded-2xl border border-ink/15 bg-white p-2">
-          {ui.scannable ? (
+          {ui.scannable && !DEMO_MODE && ticket.credential.length < 40 ? (
+            <span className="px-2 text-center text-[11px] font-bold leading-tight">QR shown to the participant only</span>
+          ) : ui.scannable ? (
             <QRCodeSVG value={qrPayload(ticket)} size={116} level="M" marginSize={0} title={DEMO_MODE ? "Ticket QR code (demo credential only)" : "Ticket QR code"} />
           ) : (
             <>

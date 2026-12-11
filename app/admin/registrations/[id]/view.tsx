@@ -12,6 +12,7 @@ import { Ticket } from "@/components/tickets/Ticket";
 import { RequirePerm, Timeline } from "@/features/admin-ops/ui";
 import { fmtBDT, fmtDateTime } from "@/lib/platform-utils";
 import { checkpoints } from "@/config/demo";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 type TabId = "overview" | "competition" | "checkins" | "notes" | "activity";
 
@@ -159,7 +160,7 @@ export function RegistrationDetail() {
                     <div className="p-5"><Timeline events={d.registration.history} /></div>
                   </Card>
                   <Card>
-                    <CardHeader title="Payment" description={`${d.payment.ref} · demo sample amount`} />
+                    <CardHeader title="Payment" description={DEMO_MODE ? `${d.payment.ref} · demo sample amount` : "Payment collection is not switched on yet"} />
                     <div className="space-y-4 p-5">
                       <dl className="grid grid-cols-2 gap-2 text-sm">
                         <dt className="text-ink/55">Expected</dt><dd className="tabular-nums">{fmtBDT(d.payment.expected)}</dd>
@@ -279,10 +280,10 @@ export function RegistrationDetail() {
                 </Card>
               )}
 
-              <Modal open={showTicket} onClose={() => setShowTicket(false)} title="Ticket preview" description="Exactly what the participant sees. Demo watermark applies." size="md">
+              <Modal open={showTicket} onClose={() => setShowTicket(false)} title="Ticket preview" description={DEMO_MODE ? "Exactly what the participant sees. Demo watermark applies." : "What the participant sees. The QR code itself is only shown to them."} size="md">
                 <Ticket ticket={d.ticket} participant={p} segments={d.segments.filter((s) => s.status !== "withdrawn").map((s) => segs.data?.find((x) => x.slug === s.segmentSlug)?.short ?? s.segmentSlug)} />
               </Modal>
-              <p className="mt-6 flex items-center gap-1.5 text-xs text-ink/45"><KeyRound className="size-3.5" /> Buttons are hidden or disabled by role in the UI only. The backend must enforce permissions. <Mail className="ml-2 size-3.5" /> No emails are sent in the demo.</p>
+              <p className="mt-6 flex items-center gap-1.5 text-xs text-ink/45"><KeyRound className="size-3.5" /> Buttons are hidden or disabled by role in the UI only. The backend must enforce permissions. {DEMO_MODE && <><Mail className="ml-2 size-3.5" /> No emails are sent in the demo.</>}</p>
             </>
           );
         }}

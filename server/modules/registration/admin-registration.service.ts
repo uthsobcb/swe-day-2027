@@ -106,14 +106,22 @@ export async function getRegistrationDetail(id: string) {
   ]);
   const segs = await Segment.find({ _id: { $in: segments.map((s) => s.segmentId) } }).select("slug name").lean();
   const bySeg = new Map(segs.map((s) => [String(s._id), s]));
+  const names = await userNames([...reg.statusHistory.map((h) => h.by), ...history.map((h) => h.actorId)]);
   return {
-    registration: reg,
+    registration: { ...reg, statusHistory: reg.statusHistory.map((h) => ({ ...h, by: h.by ? names.get(String(h.by)) ?? "staff" : "System" })) },
     participant,
     account: user,
     segments: segments.map((s) => ({ ...s, segment: bySeg.get(String(s.segmentId)) })),
     confirmationBlockers: reg.registrationStatus === "pending" ? await confirmationBlockers(reg._id, ev) : [],
-    history,
+    history: history.map((h) => ({ ...h, actorName: h.actorId ? names.get(String(h.actorId)) ?? "staff" : "System" })),
   };
+}
+
+/** id → display name for the user ids that appear in histories. */
+export async function userNames(ids: unknown[]) {
+  const valid = [...new Set(ids.filter(Boolean).map(String))].filter((x) => Types.ObjectId.isValid(x));
+  const users = await User.find({ _id: { $in: valid } }).select("name").lean();
+  return new Map(users.map((u) => [String(u._id), u.name]));
 }
 
 export const ACTIONS = ["approve", "reject", "requestCorrection", "cancel"] as const;

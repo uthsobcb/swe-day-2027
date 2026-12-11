@@ -25,6 +25,10 @@ const schema = new Schema(
     registrationRequired: { type: Boolean, default: true },
     /** Segment registrations stay pending until a coordinator approves them. */
     approvalRequired: { type: Boolean, default: false },
+    /** Per-person fee in minor units, on top of the event registration fee. null = not configured (free). */
+    feeMinorUnits: { type: Number, default: null, min: 0 },
+    /** "approval": charged only once the coordinator selects the team (e.g. Project Showcase). */
+    feeChargedOn: { type: String, enum: ["registration", "approval"], default: "registration" },
     registrationOpensAt: { type: Date, default: null },
     registrationClosesAt: { type: Date, default: null },
     participantCapacity: { type: Number, default: null, min: 0 },

@@ -8,11 +8,11 @@
  */
 import { signIn, signOut } from "next-auth/react";
 import type {
-  AccountStatus, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
+  AccountStatus, AuditLog, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
   Role, ScheduleActivity, SegmentAdmin, SegmentRegistration, Ticket, TicketStatus, User,
 } from "@/types/platform";
 import type { Accent, SegmentCategory, VenueId, ScheduleCategory } from "@/types";
-import type { EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session } from "./contracts";
+import type { AdminAnalytics, EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session } from "./contracts";
 import { ServiceError, type ServiceErrorCode } from "./errors";
 import { segments as configSegments } from "@/config/segments";
 import { bumpData, useSessionStore } from "@/stores/session-store";
@@ -286,8 +286,9 @@ const implemented: Partial<EventService> = {
   },
 
   async getParticipant(id) {
-    const me = requireParticipant();
-    if (id !== me.id) return toParticipant((await get<{ participant: BParticipant }>(`/admin/participants/${id}`)).participant);
+    // Staff (who have no participant profile) and anyone viewing someone else go through the admin API.
+    const me = useSessionStore.getState().session?.participant;
+    if (id !== me?.id) return toParticipant((await get<{ participant: BParticipant }>(`/admin/participants/${id}`)).participant);
     return toParticipant(await get<BParticipant>("/participants/me"));
   },
   async updateParticipant(id, p) {
@@ -419,6 +420,47 @@ const implemented: Partial<EventService> = {
     }));
   },
 
+  /*
+   * Reads for features whose backend ships in a later phase. Nothing of these kinds can exist yet,
+   * so the honest answer is "none": screens show their normal empty state instead of an error.
+   * Their write methods still reject with `unavailable`.
+   */
+  getNotifications: async () => [],
+  getAnnouncementsFor: async () => [],
+  getFavorites: async () => [],
+  getParticipantResults: async () => [],
+  getCertificates: async () => [],
+  getTeamsForParticipant: async () => ({ teams: [], invitations: [] }),
+  getSubmissionsForParticipant: async () => [],
+
+  /* admin: dashboard */
+  async getAdminAnalytics() {
+    type A = Omit<AdminAnalytics, "registrationStatus" | "paymentStatus" | "submissionCompletion" | "bySegment"> & {
+      registrationStatus: { name: string; count: number }[]; paymentStatus: { name: string; count: number }[]; bySegment: { slug: string; name: string; accent: string; count: number }[];
+    };
+    const a = await get<A>("/admin/analytics");
+    // The UI's "approved" merges confirmed; drafts never reach the server's counts.
+    const reg = new Map<RegistrationStatus, number>();
+    for (const r of a.registrationStatus) {
+      const k = registrationStatus({ registrationStatus: r.name, verificationStatus: "" });
+      reg.set(k, (reg.get(k) ?? 0) + r.count);
+    }
+    return {
+      ...a,
+      bySegment: a.bySegment.map((s) => ({ ...s, accent: s.accent as Accent })),
+      registrationStatus: [...reg].map(([name, count]) => ({ name, count })),
+      paymentStatus: a.paymentStatus.map((p) => ({ name: PAYMENT[p.name] ?? "pending", count: p.count })),
+      submissionCompletion: [],
+    };
+  },
+  async listAuditLogs() {
+    type Row = { id: string; at: string; actorId: string | null; actorName: string; actorRole: string; action: string; resourceType: string; resourceId: string | null; resourceRef: string | null; reason: string | null };
+    return (await get<Row[]>("/admin/audit-logs?limit=200")).map((r): AuditLog => ({
+      id: r.id, at: r.at, actorId: r.actorId ?? "system", actorName: r.actorName, role: ROLE[r.actorRole as BRole] ?? "admin", action: r.action, resource: r.resourceType,
+      resourceRef: r.resourceRef ?? r.resourceId ?? "", reason: r.reason ?? undefined,
+    }));
+  },
+
   /* admin: registrations */
   async listRegistrations() {
     type Row = BRegistration & { participantCategory: string; participant: { id: string; fullName: string; studentId: string; department: string; batch: string }; account: { email: string }; segments: { slug: string }[] };
@@ -431,14 +473,14 @@ const implemented: Partial<EventService> = {
     }
     return rows.map((r): RegistrationRow => ({
       id: r._id, ref: r.registrationReference, participantId: r.participant.id, name: r.participant.fullName, studentId: r.participant.studentId, department: r.participant.department,
-      batch: r.participant.batch, email: r.account.email ?? "", category: CATEGORY_TO_UI[r.participantCategory] ?? "Guest", segments: r.segments.map((s) => s.slug),
+      batch: r.participant.batch, email: r.account.email ?? "", category: CATEGORY_TO_UI[r.participantCategory] ?? "Guest", segments: r.segments.map((s) => configSegments.find((c) => c.slug === s.slug)?.short ?? s.slug),
       createdAt: r.registeredAt ?? r.createdAt, status: registrationStatus(r), payment: PAYMENT[r.paymentStatus] ?? "pending", ticket: derivedTicketStatus(r), checkedIn: false,
     }));
   },
   async getParticipantDetail(participantId) {
     type Detail = {
       registration: BRegistration | null; participant: BParticipant; account: BUser | null; segments: (BSegmentReg & { _id: string })[];
-      history: { _id: string; timestamp: string; actorId: string | null; actorRole: string; action: string; resourceType: string; reason: string | null }[];
+      history: { _id: string; timestamp: string; actorId: string | null; actorName: string; actorRole: string; action: string; resourceType: string; reason: string | null }[];
     };
     const d = await get<Detail>(`/admin/participants/${participantId}`);
     const account = d.account;
@@ -456,7 +498,7 @@ const implemented: Partial<EventService> = {
       // Collections from later phases; none can exist yet.
       teams: [], submissions: [], certificates: [],
       segments: d.segments.map((s) => toSegmentRegistration({ ...s, id: s._id }, participantId)),
-      activity: d.history.map((h) => ({ id: h._id, at: h.timestamp, actorId: h.actorId ?? "system", actorName: h.actorRole, role: "admin", action: h.action, resource: h.resourceType, resourceRef: reg?.registrationReference ?? "", reason: h.reason ?? undefined })),
+      activity: d.history.map((h) => ({ id: h._id, at: h.timestamp, actorId: h.actorId ?? "system", actorName: h.actorName, role: ROLE[h.actorRole as BRole] ?? "admin", action: h.action, resource: h.resourceType, resourceRef: reg?.registrationReference ?? "", reason: h.reason ?? undefined })),
     };
     return out;
   },

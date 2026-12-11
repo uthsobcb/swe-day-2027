@@ -17,6 +17,19 @@ export function windowOpen(enabled: boolean, opensAt: Date | null | undefined, c
 
 export const eventRegistrationOpen = (ev: EventDoc, now = new Date()) => windowOpen(ev.registrationEnabled, ev.registrationOpensAt, ev.registrationClosesAt, now);
 
+type FeeSegment = { slug: string; feeMinorUnits?: number | null; feeChargedOn?: string | null };
+
+/**
+ * Event fee for a category plus the per-person fee of each selected segment charged at
+ * registration. Segments charged on approval are added when the team is selected.
+ */
+export function registrationFee(ev: EventDoc, category: string, segments: FeeSegment[]) {
+  const base = feeFor(ev, category);
+  const charged = segments.filter((s) => s.feeChargedOn !== "approval" && Number.isInteger(s.feeMinorUnits) && s.feeMinorUnits! > 0);
+  const amountMinorUnits = base.amountMinorUnits + charged.reduce((n, s) => n + s.feeMinorUnits!, 0);
+  return { amountMinorUnits, rule: [base.rule, ...charged.map((s) => `segment:${s.slug}`)].join("+") };
+}
+
 /** Fee in minor units for a category. Unconfigured categories are free. */
 export function feeFor(ev: EventDoc, category: string): { amountMinorUnits: number; rule: string } {
   const by = ((ev.feeConfiguration as { byCategory?: Record<string, number> } | null)?.byCategory ?? {}) as Record<string, number>;

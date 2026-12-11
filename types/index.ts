@@ -18,8 +18,12 @@ export type EventConfig = {
     /** POST endpoint for registrations. null = frontend demo mode, nothing is submitted. */
     endpoint: Pending<string>;
     deadline: Pending<string>;
-    /** Fee in BDT. null until confirmed. */
-    fee: Pending<number>;
+    /**
+     * Fees in whole BDT. `base` is the event registration per participant category (required before
+     * joining any segment); `perSegment` is charged per person for each segment, except segments in
+     * `chargedOnApproval`, which are charged only once the team is selected.
+     */
+    fees: Pending<{ base: Record<"student" | "faculty" | "alumni" | "guest" | "externalParticipant", number>; perSegment: number; chargedOnApproval: string[] }>;
     paymentGateway: Pending<{ name: string }>;
   };
   contact: {

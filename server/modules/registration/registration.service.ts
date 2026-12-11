@@ -11,7 +11,7 @@ import { SegmentRegistration } from "@/server/models/segment-registration.model"
 import { User } from "@/server/models/user.model";
 import { enqueue } from "@/server/integrations/queue/outbox";
 import { audit } from "@/server/modules/audit/audit.service";
-import { currentEvent, eventRegistrationOpen, feeFor, windowOpen, type EventDoc } from "@/server/modules/event/event.service";
+import { currentEvent, eventRegistrationOpen, registrationFee, windowOpen, type EventDoc } from "@/server/modules/event/event.service";
 import { AppError, conflict, forbidden, invalid, notFound } from "@/server/utils/errors";
 import { nextReference } from "@/server/utils/identifiers";
 
@@ -173,7 +173,7 @@ export async function submitRegistration(id: Types.ObjectId | string, actor: Act
   await reserveEventSeat(ev, session);
   for (const seg of segs) await joinSegment(reg, seg, session);
 
-  const fee = feeFor(ev, reg.participantCategory);
+  const fee = registrationFee(ev, reg.participantCategory, segs);
   const payable = ev.paymentRequired && fee.amountMinorUnits > 0;
   const now = new Date();
   const doc = await transition(id, "submit", "pending", actor, session, {
