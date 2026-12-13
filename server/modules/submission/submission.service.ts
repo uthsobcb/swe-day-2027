@@ -8,6 +8,8 @@ import { SEAT_HOLDING, SegmentRegistration } from "@/server/models/segment-regis
 import { EDITABLE, REVIEW_STATUSES, Submission } from "@/server/models/submission.model";
 import { SubmissionForm } from "@/server/models/submission-form.model";
 import { Team } from "@/server/models/team.model";
+import { JudgeAssignment } from "@/server/models/judge-assignment.model";
+import { Evaluation } from "@/server/models/evaluation.model";
 import { User } from "@/server/models/user.model";
 import { enqueue } from "@/server/integrations/queue/outbox";
 import { audit } from "@/server/modules/audit/audit.service";
@@ -310,11 +312,14 @@ export async function listSubmissionsAdmin(actor: Actor, params: URLSearchParams
     filter.$and = [{ $or: [{ participantId: valid ? pid : null }, { teamId: { $in: teamIds } }] }];
   }
   const [subs, total] = await Promise.all([Submission.find(filter).sort(page.sort).skip(page.skip).limit(page.pageSize).lean(), Submission.countDocuments(filter)]);
-  const [teams, people, segs] = await Promise.all([
+  const [teams, people, segs, asg, done] = await Promise.all([
     Team.find({ _id: { $in: subs.map((s) => s.teamId).filter(Boolean) } }).select("name").lean(),
     Participant.find({ _id: { $in: subs.map((s) => s.participantId).filter(Boolean) } }).select("fullName").lean(),
     Segment.find({ _id: { $in: subs.map((s) => s.segmentId) } }).select("slug shortName name").lean(),
+    JudgeAssignment.find({ submissionId: { $in: subs.map((s) => s._id) }, status: "active" }).select("submissionId judgeId").lean(),
+    Evaluation.find({ submissionId: { $in: subs.map((s) => s._id) }, status: "submitted" }).select("judgeAssignmentId").lean(),
   ]);
+  const judgeNames = new Map((await User.find({ _id: { $in: asg.map((a) => a.judgeId) } }).select("name").lean()).map((u) => [String(u._id), u.name]));
   const rows = subs.map((s) => {
     const seg = segs.find((x) => same(x._id, s.segmentId));
     return {
@@ -322,6 +327,8 @@ export async function listSubmissionsAdmin(actor: Actor, params: URLSearchParams
       segment: seg?.slug ?? "",
       segmentName: seg?.shortName || seg?.name || "",
       ownerName: s.teamId ? teams.find((t) => same(t._id, s.teamId))?.name ?? "Team" : people.find((p) => same(p._id, s.participantId))?.fullName ?? "Participant",
+      judges: asg.filter((a) => same(a.submissionId, s._id)).map((a) => ({ id: String(a.judgeId), name: judgeNames.get(String(a.judgeId)) ?? "Judge", assignmentId: String(a._id) })),
+      evaluated: done.filter((e) => asg.some((a) => same(a._id, e.judgeAssignmentId) && same(a.submissionId, s._id))).length,
     };
   });
   return { rows, meta: page.meta(total) };
