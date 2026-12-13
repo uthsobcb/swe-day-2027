@@ -29,7 +29,7 @@ const LINK: Record<TokenPurpose, { path: string; template: TemplateName }> = {
 };
 
 /** Creates a single-use token (replacing older unused ones of the same purpose) and queues its email. */
-async function issueToken(user: { _id: Types.ObjectId; name: string; email: string }, purpose: TokenPurpose, session: ClientSession) {
+export async function issueToken(user: { _id: Types.ObjectId; name: string; email: string }, purpose: TokenPurpose, session: ClientSession) {
   const token = randomToken();
   await AuthToken.deleteMany({ userId: user._id, purpose, usedAt: null }, { session });
   const [doc] = await AuthToken.create([{ userId: user._id, purpose, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + TTL[purpose]) }], { session });
