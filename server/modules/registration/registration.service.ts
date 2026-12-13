@@ -1,5 +1,6 @@
 import "server-only";
 import { issueTicket, revokeTicketForRegistration } from "@/server/modules/ticket/ticket.service";
+import { dropFromTeams } from "@/server/modules/team/team.service";
 import { Types, type ClientSession } from "mongoose";
 import { env } from "@/server/config/env";
 import { withTransaction } from "@/server/database/transaction";
@@ -127,6 +128,7 @@ async function releaseAll(reg: { _id: Types.ObjectId; eventId: Types.ObjectId; h
     await SegmentRegistration.updateOne({ _id: sr._id }, { $set: { status: segStatus } }, { session });
     await releaseSegmentSeat(sr.segmentId, session);
   }
+  if (held.some((sr) => sr.teamId)) await dropFromTeams(held[0].participantId, session);
 }
 
 /* ───────── workflow ───────── */

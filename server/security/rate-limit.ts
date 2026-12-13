@@ -12,6 +12,10 @@ export const LIMITS = {
   recoveryAccount: { name: "recovery-acct", max: 3, windowSec: 60 * 60 },
   tokenRedeem: { name: "token-redeem", max: 20, windowSec: 15 * 60 },
   passwordChange: { name: "pw-change", max: 5, windowSec: 15 * 60 },
+  /** Join-code guesses (preview + join) per account. */
+  teamCode: { name: "team-code", max: 20, windowSec: 15 * 60 },
+  /** Invitations look people up by email, so they are capped per account. */
+  teamInvite: { name: "team-invite", max: 30, windowSec: 60 * 60 },
 } satisfies Record<string, Limit>;
 
 /**
