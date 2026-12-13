@@ -37,5 +37,6 @@ schema.index({ segmentId: 1, nameKey: 1 }, { unique: true, partialFilterExpressi
 schema.index({ joinCode: 1 }, { unique: true, partialFilterExpression: { joinCode: { $type: "string" } } });
 schema.index({ "members.participantId": 1 });
 schema.index({ segmentId: 1, status: 1 });
+schema.index({ leaderParticipantId: 1 });
 
 export const Team = defineModel("Team", schema);

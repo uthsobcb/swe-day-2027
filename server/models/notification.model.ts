@@ -23,7 +23,7 @@ const schema = new Schema(
   { ...base, timestamps: { createdAt: true, updatedAt: false } },
 );
 schema.index({ userId: 1, dedupeKey: 1 }, { unique: true });
-schema.index({ userId: 1, createdAt: -1 });
+schema.index({ userId: 1, _id: -1 });
 schema.index({ userId: 1, readAt: 1 });
 
 export const Notification = defineModel("Notification", schema);

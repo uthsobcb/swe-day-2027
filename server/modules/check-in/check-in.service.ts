@@ -145,7 +145,7 @@ export async function confirm(actor: Actor | null, input: ConfirmInput) {
   const userId = actor!.userId;
 
   const replay = async () => {
-    const prev = await CheckIn.findOne({ idempotencyKey: input.idempotencyKey }).lean();
+    const prev = await CheckIn.findOne({ idempotencyKey: { $eq: input.idempotencyKey, $type: "string" } }).lean();
     if (!prev) return null;
     if (String(prev.verifiedBy) !== userId || String(prev.checkpointId) !== String(cp._id)) throw new AppError("CONFLICT", "This request key was already used for a different check-in.");
     const t = await Ticket.findById(prev.ticketId);

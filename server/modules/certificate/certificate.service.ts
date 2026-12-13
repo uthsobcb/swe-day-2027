@@ -196,7 +196,7 @@ export async function certificatePdf(participantId: Types.ObjectId, id: string) 
 
 /** Minimum information, and only for a currently issued certificate. Revoked ones fail. */
 export async function verifyCertificate(token: string) {
-  const c = token.length >= 20 && token.length <= 100 ? await Certificate.findOne({ verificationTokenHash: hashToken(token) }).lean() : null;
+  const c = token.length >= 20 && token.length <= 100 ? await Certificate.findOne({ verificationTokenHash: { $eq: hashToken(token), $type: "string" } }).lean() : null;
   if (!c) throw notFound("Certificate");
   if (c.status !== "issued") return { valid: false as const, reference: c.certificateReference, status: c.status };
   return { valid: true as const, reference: c.certificateReference, recipientName: c.recipientNameSnapshot, title: c.title, issuedAt: c.issuedAt };

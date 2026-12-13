@@ -138,7 +138,7 @@ export async function myTeams(participantId: Id) {
 
 /** What someone holding a join code sees before joining: names only, no references or code. */
 export async function previewByCode(code: string) {
-  const team = await Team.findOne({ joinCode: normalizeCode(code), status: { $ne: "disbanded" } }).lean();
+  const team = await Team.findOne({ joinCode: { $eq: normalizeCode(code), $type: "string" }, status: { $ne: "disbanded" } }).lean();
   if (!team) throw notFound("Team for that code");
   const [view] = await teamDtos([team]);
   return { ...view, members: view.members.map((m) => ({ ...m, participantReference: "" })), invitations: [], submission: null };
@@ -162,7 +162,7 @@ const auditTeam = (actor: ActorRef, action: string, teamId: Id, newState: unknow
   audit({ actorId: actor.userId, actorRole: actor.role, action: `team.${action}`, resourceType: "Team", resourceId: String(teamId), newState, reason, requestId: actor.requestId }, session);
 
 async function assertNameFree(segmentId: Id, name: string, session: ClientSession, exceptId?: Id) {
-  const taken = await Team.exists({ segmentId, nameKey: name.toLowerCase(), ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).session(session);
+  const taken = await Team.exists({ segmentId, nameKey: { $eq: name.toLowerCase(), $type: "string" }, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).session(session);
   if (taken) throw conflict("That team name is taken in this segment.", [{ path: "name", message: "already in use" }]);
 }
 
