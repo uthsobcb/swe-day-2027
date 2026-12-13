@@ -65,7 +65,7 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 | `registerParticipant` | `/auth/register` + `/registrations` | 2 |
 | participant profile, segments, notifications, favourites | `/participants/me/*`, `/segments/*`, `/notifications/*` | 2, 4, 7 |
 | tickets, `verifyTicket`, `checkInParticipant`, `listCheckIns` | `/tickets/*`, `/check-ins/*`, `/admin/tickets/*` | 3 |
-| teams, submission forms, submissions | `/teams/*`, `/submissions/*`, `/admin/forms/*` | 4 |
+| teams, submission forms, submissions, rule acknowledgement | `/teams/*`, `/submissions/*`, `/segments/:slug/acknowledge-rules`, `/admin/forms/*`, `/admin/teams/*`, `/admin/submissions/*` | 4 |
 | admin registrations, payments, participants, staff, audit | `/admin/*` | 5 |
 | judges, rubrics, evaluations, results | `/admin/judges`, `/judge/*`, `/admin/rubrics/*`, results | 6 |
 | announcements, schedule, certificates, analytics | `/admin/announcements`, `/admin/schedule`, `/certificates/*`, `/admin/analytics/*` | 7 |
@@ -102,6 +102,18 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 - **Checkpoints** are seeded: main entry, competition venue, lunch, T-shirt and concert. Organizers manage them through `/admin/checkpoints`, which needs the new `checkpoint.manage` permission. Volunteers are scoped to the checkpoints in their role assignment.
 - **Network failure:** the scanner shows "could not verify, do not admit" and never assumes success. There is no offline mode.
 
+## Teams and submissions (phase 4)
+
+- **Team segments:** teams exist only where organizers set `teamRequired` or a participation type of `team` or `both`. There is no team size limit unless `maximumTeamSize` is configured; the platform never invents one.
+- **One team per segment:** `SegmentRegistration.teamId` is the source of truth. Joining is a conditional update on `teamId: null`, so two simultaneous joins to different teams can't both succeed. `Team.members` is kept in step in the same transaction.
+- **Capacity:** adding a member is a single conditional `$push` that requires `members.<max-1>` not to exist. Concurrency tests run four simultaneous joins for two places: exactly two succeed. Pending invitations count toward the size when inviting.
+- **Joining:** by invitation (email or `SWE-P-…` reference) or by join code (`JOIN-` plus 8 symbols, 40 bits). Code preview and join are rate-limited per account. If the joiner isn't registered for the segment yet, they're registered first through the normal path (eligibility, window and capacity apply). The join code is shown only to members.
+- **Access:** `requireTeamMembership` (in `team.service.ts`) admits members, and staff with `team.manage` in that segment. Everyone else gets 404. Leader-only actions (invite, remove, rename, transfer, disband) add a 403 for non-leaders. Transfer is conditional on the leader that was read, so two racing transfers can't both apply.
+- **Freeze:** membership changes stop when the team is `locked`, when the segment's submission deadline has passed, or when the segment is completed. A team with a non-draft submission can't be disbanded. When a registration is cancelled, rejected or expires, its owner leaves every team: a departing leader hands over to the longest-standing member, and an emptied team is disbanded.
+- **Forms:** one per segment. Coordinators with `segment.update` save drafts and publish. Each publish appends an immutable snapshot. Editing a published form starts the next version, while participants keep seeing the last published one. Publishing refuses file fields while `ENABLE_FILE_UPLOADS` is off. Conditions (`showIf`) may only point at earlier fields.
+- **Submissions:** the owner is the participant's team if they have one, otherwise the participant. Segments that require a team refuse individual submissions. Answers are validated server-side against the published fields by `submission.rules.ts`, which checks types, options, URL and repository hosts, lengths and unknown keys. Drafts may leave required fields empty; submitting may not. Consecutive draft saves collapse into one version entry, and each submission appends one. Submit is conditional on `updatedAt`, so a teammate's save in between returns 409 instead of submitting answers nobody reviewed.
+- **Review:** staff with `submission.review` move submissions to `underReview`, `changesRequested`, `accepted` or `rejected` along `REVIEW_TRANSITIONS`. Changes requested and rejected need a reason. Internal notes are returned to staff only. `evaluated` belongs to judging (phase 6).
+
 ## Running locally
 
 ```
@@ -132,7 +144,19 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
 - Check-in API: assigned checkpoints, verify, confirm, recent, stats and search; checkpoint admin.
 - Frontend: live ticket page with server-generated PDF download, scanner, ticket admin and participant detail ticket. The demo watermark and demo hints show only in demo mode.
 
+**Phase 4 (done):**
+- Models: Team, TeamInvitation, SubmissionForm, Submission. Rule acknowledgement uses the existing `SegmentRegistration.rulesAcknowledgedAt`.
+- Team API: my teams and invitations, create, view, rename, invite, respond, preview and join by code, leave, remove member, transfer leadership, disband. Admin team list and status.
+- Submission API: my submissions, published form, save draft, view, submit. Admin forms (draft, publish), submission list, review status, internal notes.
+- Frontend: the Teams, Submissions and Rule acknowledgement methods in `services/http.ts` are live. The participant segment workspace shows the real team and submission. Admin form builder, team and submission tables use the API.
+- Tests: `tests/unit/submission-rules.test.ts`, `tests/integration/teams.test.ts`, `tests/integration/submissions.test.ts`.
+
 **Known gaps:**
+- Phase 4:
+  - No emails for team invitations or submission receipts yet. Invitees see invitations in the portal. Notifications are phase 7.
+  - Saving a draft after submitting changes the working answers but keeps the status `submitted`. The last `submitted` entry in `versions` is the reviewed copy, and judging (phase 6) must read that entry.
+  - Team flags (`flagTeam`) and judge assignment (`assignJudges`) are still unconnected. The admin participant detail lists no teams or submissions yet.
+  - The route handlers are thin and covered by type checks and the build. The service tests cover the rules, not HTTP.
 - Phase 3:
   - The PDF uses a standard font, so characters outside Latin-1 (for example Bangla names) are dropped from the PDF. The HTML ticket shows them.
   - The scanner's checkpoint picker is the static list in `config/demo.ts`, matched to the seeded slugs. A volunteer who picks a checkpoint they aren't assigned to gets a permission error.
@@ -145,4 +169,4 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
 - The unread-notification badge shows 0 in live mode until phase 7.
 - Profile photos are local previews only. Uploads arrive with storage, and the initials avatar is used meanwhile.
 - UI flows were verified through the API and a production build, not by clicking through a browser. Playwright end-to-end tests are phase 8.
-- `requireTeamMembership`, `requireJudgeAssignment` and `requireEventScope` arrive with their models (phases 4 and 6). Google sign-in and a strict script CSP are still open from phase 1.
+- `requireJudgeAssignment` and `requireEventScope` arrive with judging (phase 6). Google sign-in and a strict script CSP are still open from phase 1.
