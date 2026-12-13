@@ -82,6 +82,8 @@ type BSegment = {
   id: string; slug: string; name: string; shortName: string; description: string; category: string; accentColor: string; accentColor2: string | null; workflow: string; participationType: string | null;
   team: { required: boolean | null; maximumSize: number | null }; registration: { state: string; closesAt: string | null; capacity: number | null };
   submissions: { state: string; closesAt: string | null }; venues: string[]; externalUrl: string | null; lifecycleStatus: string;
+  /** Admin responses only. */
+  publicationStatus?: "draft" | "published"; coordinatorIds?: string[]; judgeIds?: string[];
 };
 type BSchedule = { key: string; title: string; description: string; localStartTime: string; localEndTime: string; category: string; segments: string[]; venues: string[] };
 type BSegmentReg = { id: string; status: string; registeredAt: string; rulesAcknowledgedAt: string | null; segment?: { slug: string } };
@@ -139,8 +141,8 @@ function toSegmentView(s: BSegment): SegmentView {
     slug: s.slug, name: s.name, short: s.shortName || s.name, category: s.category as SegmentCategory, accent: s.accentColor as Accent, accent2: (s.accentColor2 ?? undefined) as Accent | undefined,
     description: s.description, custom: !configSegments.some((c) => c.slug === s.slug),
     admin: {
-      slug: s.slug, published: true, archived: s.lifecycleStatus === "archived", registration: WINDOW[s.registration.state] ?? "not_open", submissions: WINDOW[s.submissions.state] ?? "not_open",
-      capacity: s.registration.capacity, registrationDeadline: s.registration.closesAt, submissionDeadline: s.submissions.closesAt, coordinatorIds: [], judgeIds: [],
+      slug: s.slug, published: (s.publicationStatus ?? "published") === "published", archived: s.lifecycleStatus === "archived", registration: WINDOW[s.registration.state] ?? "not_open", submissions: WINDOW[s.submissions.state] ?? "not_open",
+      capacity: s.registration.capacity, registrationDeadline: s.registration.closesAt, submissionDeadline: s.submissions.closesAt, coordinatorIds: s.coordinatorIds ?? [], judgeIds: s.judgeIds ?? [],
       venueIds: s.venues as VenueId[], workflow: s.workflow as SegmentAdmin["workflow"], teamBased: !!s.team.required || s.participationType === "team" || s.participationType === "both", teamMax: s.team.maximumSize, externalUrl: s.externalUrl,
     },
   };
@@ -160,6 +162,31 @@ const derivedPayment = (r: BRegistration): Payment => ({
   id: "", ref: "", registrationId: r._id, participantId: r.participantId, method: "", expected: (r.feeSnapshot?.amountMinorUnits ?? 0) / 100, received: 0, transactionRef: "",
   status: PAYMENT[r.paymentStatus] ?? "pending", history: [],
 });
+type BPayment = {
+  id: string; paymentReference: string; registrationId: string; participantId: string; method: string; amountMinorUnits: number; providerTransactionId: string | null;
+  status: string; statusHistory: BHistory[]; participantName?: string; registrationReference?: string;
+};
+const toPayment = (p: BPayment): Payment => ({
+  id: p.id, ref: p.paymentReference, registrationId: p.registrationId, participantId: p.participantId, method: p.method || "—", expected: p.amountMinorUnits / 100,
+  received: p.status === "verified" ? p.amountMinorUnits / 100 : 0, transactionRef: p.providerTransactionId ?? "", status: PAYMENT[p.status] ?? "pending", history: toHistory(p.statusHistory),
+});
+const PAY_ACTION: Partial<Record<PaymentStatus, string>> = { verified: "verify", rejected: "reject", waived: "waive", refunded: "refund" };
+
+/** Backend roles ↔ the staff-role ids the admin UI uses (config/roles.ts). */
+const STAFF_ROLE_ID: Record<Exclude<BRole, "participant">, string> = {
+  superAdmin: "role-super", eventAdmin: "role-admin", registrationManager: "role-registration", financeManager: "role-finance", segmentCoordinator: "role-coordinator",
+  judge: "role-judge", checkInVolunteer: "role-checkin", resourceVolunteer: "role-resources", contentManager: "role-content",
+};
+const roleFromId = (id: string) => (Object.entries(STAFF_ROLE_ID).find(([, v]) => v === id)?.[0] ?? id) as Exclude<BRole, "participant">;
+type BStaff = { id: string; name: string; email: string; primaryRole: BRole; assignments: { id: string; role: Exclude<BRole, "participant">; segments: { slug: string }[]; checkpoints: { slug: string }[] }[] };
+const toStaffUser = (u: BStaff): User => {
+  const a = u.assignments[0];
+  return {
+    id: u.id, name: u.name, email: u.email, role: ROLE[a?.role ?? u.primaryRole] ?? "admin", staffRoleId: a ? STAFF_ROLE_ID[a.role] : undefined,
+    segmentScopes: a?.segments.map((x) => x.slug) ?? [], checkpointScopes: a?.checkpoints.map((x) => x.slug) ?? [],
+  };
+};
+
 const derivedTicket = (r: BRegistration | null, participantId: string): Ticket => ({
   id: "", participantId, passNo: "", credential: "", status: derivedTicketStatus(r), issuedAt: null, version: 0, revokedCredentials: [], history: [],
 });
@@ -380,12 +407,16 @@ const implemented: Partial<EventService> = {
     return out;
   },
 
-  async getSegments() {
-    return (await get<BSegment[]>("/segments")).map(toSegmentView);
+  async getSegments(opts) {
+    const pub = await get<BSegment[]>("/segments");
+    if (!opts?.includeUnpublished) return pub.map(toSegmentView);
+    // Staff see every segment they configure (drafts included) plus everything published.
+    const mine = await get<BSegment[]>("/admin/segments").catch(() => [] as BSegment[]);
+    return [...mine, ...pub.filter((p) => !mine.some((m) => m.slug === p.slug))].map(toSegmentView);
   },
-  async getSegment(slug) {
+  async getSegment(slug, opts) {
     try {
-      return toSegmentView(await get<BSegment>(`/segments/${encodeURIComponent(slug)}`));
+      return toSegmentView(await get<BSegment>(`/${opts?.includeUnpublished ? "admin/segments" : "segments"}/${encodeURIComponent(slug)}`));
     } catch (e) {
       if (e instanceof ServiceError && e.code === "not_found") return null;
       throw e;
@@ -611,26 +642,30 @@ const implemented: Partial<EventService> = {
   },
   async getParticipantDetail(participantId) {
     type Detail = {
-      registration: BRegistration | null; participant: BParticipant; account: BUser | null; segments: (BSegmentReg & { _id: string })[];
+      registration: BRegistration | null; participant: BParticipant; account: BUser | null; segments: (BSegmentReg & { _id: string })[]; notes?: { at: string; by: string; text: string }[];
       history: { _id: string; timestamp: string; actorId: string | null; actorName: string; actorRole: string; action: string; resourceType: string; reason: string | null }[];
     };
     const d = await get<Detail>(`/admin/participants/${participantId}`);
     const account = d.account;
-    const participant = toParticipant(d.participant, { email: account?.email ?? "", emailVerified: !!account?.emailVerifiedAt, accountStatus: ACCOUNT[account?.accountStatus ?? ""] ?? "active" });
+    const participant = toParticipant(d.participant, {
+      email: account?.email ?? "", emailVerified: !!account?.emailVerifiedAt, accountStatus: ACCOUNT[account?.accountStatus ?? ""] ?? "active",
+      notes: (d.notes ?? []).map((n, i) => ({ id: `note-${i}`, ...n })),
+    });
     const reg = d.registration;
     type SubRow = BSubmission & { segment: string };
     // Each list is scoped to what this staff member may see; one they can't read shows empty.
-    const [[issued], teams, subs] = await Promise.all([
+    const [[issued], teams, subs, [paid]] = await Promise.all([
       call<BTicketAdmin[]>("GET", `/admin/tickets?q=${encodeURIComponent(d.participant.participantReference)}&pageSize=1`).then((r) => r.data, () => []),
       Promise.all([allPages<BTeam>(`/admin/teams?participantId=${participantId}`), segmentViews()]).then(([rows, segs]) => rows.map((t) => toTeamView(t, segs)), () => []),
       allPages<SubRow>(`/admin/submissions?participantId=${participantId}`).then((rows) => rows.map((r) => toSubmission(r, r.segment)), () => []),
+      reg ? call<BPayment[]>("GET", `/admin/payments?q=${encodeURIComponent(reg.registrationReference)}&pageSize=1`).then((r) => r.data, () => []) : Promise.resolve([] as BPayment[]),
     ]);
     const ticket = issued ? adminTicket(issued) : null;
     const out: ParticipantDetail = {
       participant,
       user: { id: account?._id ?? "", name: account?.name ?? participant.fullName, email: account?.email ?? "", role: "participant", participantId, segmentScopes: [] },
       registration: reg ? toRegistration(reg) : { id: "", participantId, ref: "", createdAt: participant.createdAt, status: "pending", history: [] },
-      payment: reg ? derivedPayment(reg) : derivedPayment({ _id: "", participantId, paymentStatus: "notRequired" } as BRegistration),
+      payment: paid ? toPayment(paid) : reg ? derivedPayment(reg) : derivedPayment({ _id: "", participantId, paymentStatus: "notRequired" } as BRegistration),
       ticket: ticket ?? derivedTicket(reg, participantId),
       checkIns: ticket?.checkIns ?? [],
       teams, submissions: subs,
@@ -657,6 +692,70 @@ const implemented: Partial<EventService> = {
   async setTeamStatus(id, status, reason) {
     if (status === "disbanded") throw new ServiceError("validation", "Only the team leader can disband a team.");
     await post(`/admin/teams/${id}/status`, { status: status === "correction_requested" ? "correctionRequested" : status, reason: reason ?? null });
+  },
+  /* admin: payments */
+  async listPayments() {
+    return (await allPages<BPayment>("/admin/payments?sort=-createdAt")).map((p) => ({ ...toPayment(p), name: p.participantName ?? "", registrationRef: p.registrationReference ?? "" }));
+  },
+  async setPaymentStatus(id, status, reason) {
+    const action = PAY_ACTION[status];
+    if (!action) throw new ServiceError("validation", "Payments can be verified, rejected, waived or refunded.");
+    await post(`/admin/payments/${id}/${action}`, { reason: reason || null });
+  },
+  /* admin: participants */
+  async setAccountStatus(participantId, status, reason) {
+    if (status === "pending_verification") throw new ServiceError("validation", "Accounts can be suspended or reactivated.");
+    await post(`/admin/participants/${participantId}/${status === "suspended" ? "suspend" : "reactivate"}`, { reason: reason ?? "" });
+  },
+  async addParticipantNote(participantId, text) {
+    await post(`/admin/participants/${participantId}/notes`, { text });
+  },
+  async assignSegment(participantId, slug) {
+    await post(`/admin/participants/${participantId}/segments`, { segment: slug });
+  },
+  /* admin: segments */
+  async createSegment(input) {
+    return toSegmentView(await post<BSegment>("/admin/segments", {
+      slug: input.slug, name: input.name, shortName: input.short, category: input.category, accentColor: input.accent, description: input.description,
+      workflow: input.workflow ?? "session", teamBased: input.teamBased ?? false, capacity: input.capacity ?? null,
+    }));
+  },
+  async duplicateSegment(slug) {
+    return toSegmentView(await post<BSegment>(`/admin/segments/${encodeURIComponent(slug)}/duplicate`));
+  },
+  async updateSegmentAdmin(slug, p, reason) {
+    const w = (v: SegmentAdmin["registration"] | undefined) => v && ({ not_open: "notOpen", open: "open", closed: "closed" } as const)[v];
+    const body = {
+      published: p.published, archived: p.archived, registration: w(p.registration), submissions: w(p.submissions), capacity: p.capacity,
+      registrationDeadline: p.registrationDeadline, submissionDeadline: p.submissionDeadline, externalUrl: p.externalUrl, workflow: p.workflow,
+      teamBased: p.teamBased, teamMax: p.teamMax, venueIds: p.venueIds, coordinatorIds: p.coordinatorIds, judgeIds: p.judgeIds,
+    };
+    await patch(`/admin/segments/${encodeURIComponent(slug)}`, { patch: Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)), reason: reason || null });
+  },
+  /* admin: staff */
+  async listStaff() {
+    type Matrix = { roles: { role: Exclude<BRole, "participant">; label: string; scope: string; permissions: string[] }[] };
+    const [staff, matrix] = await Promise.all([
+      // The segment settings page lists staff for its pickers; people without staff.manage just see none.
+      get<BStaff[]>("/admin/staff").catch(() => [] as BStaff[]),
+      get<Matrix>("/admin/permissions").catch(() => ({ roles: [] }) as Matrix),
+    ]);
+    return {
+      users: staff.map(toStaffUser),
+      roles: matrix.roles.map((r) => ({
+        id: STAFF_ROLE_ID[r.role], name: r.label, description: "", segmentScoped: r.scope === "segment", checkpointScoped: r.scope === "checkpoint",
+        permissions: [...new Set(r.permissions.map((x) => PERM[x]).filter(Boolean))],
+      })),
+    };
+  },
+  async updateRolePermissions() {
+    throw new ServiceError("validation", "Role permissions are fixed in the server configuration (server/config/permissions.ts), so they can't be granted from a browser. Give a person a different role instead.");
+  },
+  async assignStaff(userId, roleId, segmentScopes, checkpointScopes = []) {
+    await post(`/admin/staff/${userId}/roles`, { role: roleFromId(roleId), segments: segmentScopes, checkpoints: checkpointScopes, replace: true });
+  },
+  async addStaff({ name, email, roleId, segmentScopes, checkpointScopes = [] }) {
+    return toStaffUser(await post<BStaff>("/admin/staff/invite", { name, email, role: roleFromId(roleId), segments: segmentScopes, checkpoints: checkpointScopes }));
   },
   async flagTeam(id, reason) {
     await post(`/admin/teams/${id}/flag`, { reason });
@@ -691,7 +790,6 @@ function actionName(status: RegistrationStatus) {
 const actionPath = (s: RegistrationStatus) => ({ approve: "approve", reject: "reject", requestCorrection: "request-correction", cancel: "cancel" })[actionName(s)]!;
 
 const LATER: Record<string, string> = {
-  setPaymentStatus: "Payments", listPayments: "Payments",
   assignJudges: "Judging",
   getNotifications: "Notifications", markNotificationsRead: "Notifications", getAnnouncementsFor: "Announcements", getFavorites: "Schedule favourites", toggleFavorite: "Schedule favourites",
   getParticipantResults: "Results", getCertificates: "Certificates",

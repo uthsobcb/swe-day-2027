@@ -11,6 +11,7 @@ import { DataTable, col } from "@/components/tables/DataTable";
 import { RequirePerm, Timeline } from "@/features/admin-ops/ui";
 import { fmtBDT } from "@/lib/platform-utils";
 import { SAMPLE_FEE_BDT } from "@/config/demo";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 type Row = Payment & { name: string; registrationRef: string };
 
@@ -20,17 +21,17 @@ const baseColumns = h.columns([
   h.accessor("name", { header: "Participant", cell: (c) => <Link onClick={(e) => e.stopPropagation()} href={`/admin/registrations/${c.row.original.participantId}`} className="font-semibold hover:underline">{c.getValue()}</Link> }),
   h.accessor("registrationRef", { header: "Registration", cell: (c) => <span className="font-mono text-xs whitespace-nowrap">{c.getValue()}</span> }),
   h.accessor("method", { header: "Method", filterFn: "equalsString" }),
-  h.accessor("expected", { header: "Expected (sample)", cell: (c) => <span className="tabular-nums">{fmtBDT(c.getValue())}</span> }),
-  h.accessor("received", { header: "Received (sample)", cell: (c) => <span className="tabular-nums">{fmtBDT(c.getValue())}</span> }),
+  h.accessor("expected", { header: DEMO_MODE ? "Expected (sample)" : "Expected", cell: (c) => <span className="tabular-nums">{fmtBDT(c.getValue())}</span> }),
+  h.accessor("received", { header: DEMO_MODE ? "Received (sample)" : "Received", cell: (c) => <span className="tabular-nums">{fmtBDT(c.getValue())}</span> }),
   h.accessor("transactionRef", { header: "Transaction", cell: (c) => <span className="font-mono text-xs whitespace-nowrap">{c.getValue()}</span> }),
   h.accessor((r) => (r.evidence ? "Yes" : "No"), { id: "evidence", header: "Evidence", filterFn: "equalsString" }),
   h.accessor("status", { header: "Status", filterFn: "equalsString", cell: (c) => <StatusPill status={c.getValue()} /> }),
 ]);
 
 const actions: { status: PaymentStatus; label: string; icon: React.ReactNode; variant: "success" | "danger" | "secondary"; desc: string }[] = [
-  { status: "verified", label: "Verify", icon: <CheckCircle2 className="size-3.5" />, variant: "success", desc: "Marks the sample amount as received and activates the ticket if registration is approved." },
+  { status: "verified", label: "Verify", icon: <CheckCircle2 className="size-3.5" />, variant: "success", desc: DEMO_MODE ? "Marks the sample amount as received and activates the ticket if registration is approved." : "Confirms the transfer was received. The registration is confirmed when nothing else is outstanding." },
   { status: "rejected", label: "Reject", icon: <XCircle className="size-3.5" />, variant: "danger", desc: "The ticket stays inactive. The participant is asked to pay again." },
-  { status: "refunded", label: "Refund", icon: <RotateCcw className="size-3.5" />, variant: "secondary", desc: "Records a refund. No money moves in the demo." },
+  { status: "refunded", label: "Refund", icon: <RotateCcw className="size-3.5" />, variant: "secondary", desc: DEMO_MODE ? "Records a refund. No money moves in the demo." : "Records that the money was returned. Only after the registration is cancelled. This doesn't move money." },
   { status: "waived", label: "Waive", icon: <Gift className="size-3.5" />, variant: "secondary", desc: "No payment required for this participant (e.g. faculty or guests)." },
 ];
 
@@ -73,9 +74,9 @@ export function PaymentsView() {
   return (
     <RequirePerm perm="payments.manage">
       <PageHeader eyebrow="Finance" title="Payments" description="Verify, reject, refund or waive registration payments." />
-      <Notice tone="warning" className="mb-4" title="Demo amounts only">
+      {DEMO_MODE && <Notice tone="warning" className="mb-4" title="Demo amounts only">
         Registration fees are not announced. Every amount here is a sample value ({fmtBDT(SAMPLE_FEE_BDT)}) for fictional records. No payment gateway is connected.
-      </Notice>
+      </Notice>}
       <Async q={q} skeleton={<LoadingBlock rows={8} />}>
         {(rows) => {
           const count = (s: PaymentStatus) => rows.filter((r) => r.status === s).length;

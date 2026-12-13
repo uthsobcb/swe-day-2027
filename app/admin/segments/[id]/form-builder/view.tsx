@@ -56,7 +56,7 @@ function newField(type: FieldType): SubmissionField {
 
 export function View() {
   const { id } = useParams<{ id: string }>();
-  const q = useServiceQuery(() => Promise.all([api.getSegment(id), api.getSubmissionForm(id, { draft: true })]), [id]);
+  const q = useServiceQuery(() => Promise.all([api.getSegment(id, { includeUnpublished: true }), api.getSubmissionForm(id, { draft: true })]), [id]);
   return (
     <Gate perm="segments.manage">
       <Async q={q}>

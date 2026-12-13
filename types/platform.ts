@@ -19,7 +19,7 @@ export type Permission =
   | "submissions.review" | "judges.assign" | "evaluations.submit" | "results.publish" | "announcements.manage"
   | "records.export" | "staff.manage";
 
-export type StaffRole = { id: ID; name: string; description: string; permissions: Permission[]; segmentScoped: boolean };
+export type StaffRole = { id: ID; name: string; description: string; permissions: Permission[]; segmentScoped: boolean; checkpointScoped?: boolean };
 
 export type User = {
   id: ID;
@@ -30,6 +30,8 @@ export type User = {
   staffRoleId?: ID;
   /** Segment slugs a coordinator/judge is limited to. Empty = all. */
   segmentScopes: string[];
+  /** Checkpoint ids a volunteer is limited to. */
+  checkpointScopes?: string[];
   organization?: string;
 };
 

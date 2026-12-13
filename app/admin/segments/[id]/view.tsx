@@ -16,7 +16,7 @@ import type { User } from "@/types/platform";
 
 export function View() {
   const { id } = useParams<{ id: string }>();
-  const q = useServiceQuery(() => Promise.all([api.getSegment(id), api.listStaff()]), [id]);
+  const q = useServiceQuery(() => Promise.all([api.getSegment(id, { includeUnpublished: true }), api.listStaff()]), [id]);
   const inScope = useSegmentScope();
   return (
     <Gate perm="segments.manage">

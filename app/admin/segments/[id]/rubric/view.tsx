@@ -15,7 +15,7 @@ import { cn } from "@/lib/accent";
 
 export function View() {
   const { id } = useParams<{ id: string }>();
-  const q = useServiceQuery(() => Promise.all([api.getSegment(id), api.getRubric(id)]), [id]);
+  const q = useServiceQuery(() => Promise.all([api.getSegment(id, { includeUnpublished: true }), api.getRubric(id)]), [id]);
   return (
     <Gate perm="segments.manage">
       <Async q={q}>{([seg, rubric]) => (!seg ? <EmptyState title="Segment not found" action={<Button href="/admin/segments">Back</Button>} /> : <Editor key={`${rubric?.version}-${rubric?.updatedAt}-${rubric?.status}`} seg={seg} rubric={rubric} />)}</Async>

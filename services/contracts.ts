@@ -136,7 +136,8 @@ export interface EventService {
 
   /* segments & schedule */
   getSegments(opts?: { includeUnpublished?: boolean }): Promise<SegmentView[]>;
-  getSegment(slug: string): Promise<SegmentView | null>;
+  /** includeUnpublished: the staff view (drafts, publication state, assigned staff). */
+  getSegment(slug: string, opts?: { includeUnpublished?: boolean }): Promise<SegmentView | null>;
   getSchedule(opts?: { includeUnpublished?: boolean }): Promise<ScheduleActivity[]>;
 
   /* teams */
@@ -233,7 +234,7 @@ export interface EventService {
   /* staff & audit */
   listStaff(): Promise<{ users: User[]; roles: StaffRole[] }>;
   updateRolePermissions(roleId: string, permissions: Permission[]): Promise<void>;
-  assignStaff(userId: string, roleId: string, segmentScopes: string[]): Promise<void>;
-  addStaff(input: { name: string; email: string; role: Role; roleId: string; segmentScopes: string[] }): Promise<User>;
+  assignStaff(userId: string, roleId: string, segmentScopes: string[], checkpointScopes?: string[]): Promise<void>;
+  addStaff(input: { name: string; email: string; role: Role; roleId: string; segmentScopes: string[]; checkpointScopes?: string[] }): Promise<User>;
   listAuditLogs(): Promise<AuditLog[]>;
 }
