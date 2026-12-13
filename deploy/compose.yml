@@ -1,0 +1,76 @@
+# VPS behind an existing Traefik (Coolify's proxy) on network "coolify".
+#   cd deploy && docker compose --env-file .env up -d --build
+# deploy/.env holds DOMAIN and the app secrets (see docs/deployment.md); never commit it.
+name: sweday
+
+services:
+  mongo:
+    image: mongo:8
+    # ponytail: single-node replica set (transactions need one), no auth; only reachable on this compose network.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes: [mongo-data:/data/db]
+    networks: {default: {aliases: [sweday-mongo]}}
+    healthcheck:
+      # Initiates the replica set on first boot, then just reports it healthy.
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'sweday-mongo:27017' }] }).ok }"]
+      interval: 10s
+      start_period: 20s
+    restart: unless-stopped
+
+  app:
+    build: ..
+    image: sweday-app:latest
+    env_file: .env
+    environment:
+      MONGODB_URI: mongodb://sweday-mongo:27017/?replicaSet=rs0
+      APP_URL: https://${DOMAIN}
+      AUTH_TRUST_HOST: "true"
+    depends_on: {mongo: {condition: service_healthy}}
+    networks:
+      default: {aliases: [sweday-app]}
+      traefik: {}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/readiness').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      start_period: 30s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.services.sweday.loadbalancer.server.port: "3000"
+      traefik.http.routers.sweday.rule: Host(`${DOMAIN}`) || Host(`www.${DOMAIN}`)
+      traefik.http.routers.sweday.entrypoints: https
+      traefik.http.routers.sweday.tls.certresolver: letsencrypt
+      traefik.http.routers.sweday.service: sweday
+      traefik.http.routers.sweday.middlewares: sweday-gzip
+      traefik.http.middlewares.sweday-gzip.compress: "true"
+      traefik.http.routers.sweday-http.rule: Host(`${DOMAIN}`) || Host(`www.${DOMAIN}`)
+      traefik.http.routers.sweday-http.entrypoints: http
+      traefik.http.routers.sweday-http.middlewares: sweday-https
+      traefik.http.routers.sweday-http.service: sweday
+      traefik.http.middlewares.sweday-https.redirectscheme.scheme: https
+    restart: unless-stopped
+
+  # Background jobs (docs/deployment.md §5): outbox every minute, announcements every 5, reservations hourly.
+  cron:
+    image: curlimages/curl:8.11.1
+    environment: {CRON_SECRET: "${CRON_SECRET}"}
+    depends_on: [app]
+    entrypoint:
+      - sh
+      - -c
+      - |
+        i=0
+        while true; do
+          sleep 60; i=$$((i + 1))
+          run() { curl -fsS -o /dev/null -H "Authorization: Bearer $$CRON_SECRET" "http://sweday-app:3000/api/v1/cron/$$1" || echo "cron $$1 failed"; }
+          run outbox
+          [ $$((i % 5)) -eq 0 ] && run announcements
+          [ $$((i % 60)) -eq 0 ] && run reservations
+        done
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+
+networks:
+  traefik: {name: coolify, external: true}
