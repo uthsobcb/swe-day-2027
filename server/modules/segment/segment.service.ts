@@ -48,7 +48,7 @@ export function segmentDto(s: SegmentLean, venueKeys: Map<string, string>, now =
 }
 export type SegmentDto = ReturnType<typeof segmentDto>;
 
-async function venueKeyMap(eventId: Types.ObjectId) {
+export async function venueKeyMap(eventId: Types.ObjectId) {
   const vs = await Venue.find({ eventId }).select("key").lean();
   return new Map(vs.map((v) => [String(v._id), v.key]));
 }
