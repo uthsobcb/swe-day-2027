@@ -10,7 +10,7 @@ import { signIn, signOut } from "next-auth/react";
 import type {
   AccountStatus, AnswerValue, AuditLog, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
   Role, ScheduleActivity, SegmentAdmin, SegmentRegistration, Submission, SubmissionField, SubmissionForm, SubmissionStatus, TeamInvitation, TeamStatus,
-  Ticket, TicketStatus, User, Evaluation, Result, ResultSet, Rubric, RubricCriterion, Announcement, AppNotification, Certificate, NotificationKind, PaymentAccount, PaymentOptions,
+  Ticket, TicketStatus, User, Evaluation, Result, ResultSet, Rubric, RubricCriterion, Announcement, AppNotification, Certificate, NotificationKind, EventSettingsView, Integrations, PaymentAccount, PaymentOptions,
 } from "@/types/platform";
 import type { Accent, SegmentCategory, VenueId, ScheduleCategory } from "@/types";
 import type { AdminAnalytics, EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session, SubmissionRow, TeamView } from "./contracts";
@@ -492,6 +492,9 @@ const implemented: Partial<EventService> = {
   async submitPaymentEvidence(paymentId, evidence) {
     await post(`/payments/${paymentId}/evidence`, evidence);
   },
+  getIntegrations: () => get<Integrations>("/admin/integrations"),
+  getEventSettings: () => get<EventSettingsView>("/admin/event-settings"),
+  updateEventSettings: (p) => patch<EventSettingsView>("/admin/event-settings", p),
   listPaymentAccounts: () => get<{ paymentRequired: boolean; accounts: PaymentAccount[] }>("/admin/payment-accounts"),
   savePaymentAccounts: (input) => put("/admin/payment-accounts", input),
   async getCertificates(participantId) {

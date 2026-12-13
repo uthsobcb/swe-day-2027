@@ -5,7 +5,7 @@
  */
 import type {
   Announcement, AppNotification, AuditLog, Certificate, CheckIn, CheckpointId, CustomSegment, Evaluation, Judge, Participant,
-  Payment, PaymentAccount, PaymentOptions, PaymentStatus, Permission, Registration, RegistrationStatus, Result, ResultSet, Rubric, RubricCriterion, ScheduleActivity,
+  EventSettingsView, Integrations, Payment, PaymentAccount, PaymentOptions, PaymentStatus, Permission, Registration, RegistrationStatus, Result, ResultSet, Rubric, RubricCriterion, ScheduleActivity,
   SegmentAdmin, SegmentRegistration, StaffRole, Submission, SubmissionField, SubmissionForm, SubmissionStatus, Team, TeamInvitation,
   TeamMember, TeamStatus, Ticket, TicketStatus, User, AnswerValue, Audience, Role,
 } from "@/types/platform";
@@ -174,6 +174,10 @@ export interface EventService {
   setRegistrationStatus(registrationId: string, status: RegistrationStatus, reason?: string): Promise<void>;
   setRegistrationStatusBulk(ids: string[], status: RegistrationStatus, reason?: string): Promise<void>;
   setPaymentStatus(paymentId: string, status: PaymentStatus, reason?: string): Promise<void>;
+  /** On/off status of this deployment's integrations (never their credentials). */
+  getIntegrations(): Promise<Integrations>;
+  getEventSettings(): Promise<EventSettingsView>;
+  updateEventSettings(patch: Partial<Omit<EventSettingsView, "reservedCount">>): Promise<EventSettingsView>;
   listPaymentAccounts(): Promise<{ paymentRequired: boolean; accounts: PaymentAccount[] }>;
   savePaymentAccounts(input: { paymentRequired: boolean; accounts: PaymentAccount[] }): Promise<unknown>;
   listPayments(): Promise<(Payment & { name: string; registrationRef: string })[]>;

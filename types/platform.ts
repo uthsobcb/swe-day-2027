@@ -347,6 +347,12 @@ export type PaymentAccount = {
   instructions: string;
   active: boolean;
 };
+export type EventSettingsView = {
+  eventDate: string | null; registrationEnabled: boolean; registrationOpensAt: string | null; registrationClosesAt: string | null;
+  maximumParticipants: number | null; reservedCount: number; emailVerificationRequired: boolean; manualApprovalRequired: boolean;
+  contactEmail: string | null; contactPhone: string | null;
+};
+export type Integrations = { database: boolean; email: boolean; googleSignIn: boolean; onlinePayments: boolean; fileUploads: boolean; certificates: boolean };
 export type PaymentOptions = { paymentRequired: boolean; currency: string; accounts: Omit<PaymentAccount, "active">[] };
 
 export type DemoDB = {

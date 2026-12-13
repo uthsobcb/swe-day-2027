@@ -201,6 +201,9 @@ export const mockService: EventService = {
     pay.history.push({ at: now(), by: "participant", from: pay.status, to: "pending", reason: "Payment details submitted (demo)" });
     Object.assign(pay, { method: e.method, transactionRef: e.transactionId.toUpperCase(), status: "pending", rejectionReason: undefined });
   }),
+  getEventSettings: () => run(() => { throw new ServiceError("validation", "Event settings are edited on the live backend, not in the demo."); }),
+  updateEventSettings: () => run(() => { throw new ServiceError("validation", "Event settings are edited on the live backend, not in the demo."); }),
+  getIntegrations: () => run(() => ({ database: false, email: false, googleSignIn: false, onlinePayments: false, fileUploads: false, certificates: false })),
   listPaymentAccounts: () => run(() => ({ paymentRequired: true, accounts: db().paymentAccounts ?? [] })),
   savePaymentAccounts: ({ accounts }) => mutate((d) => {
     d.paymentAccounts = accounts;
