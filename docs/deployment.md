@@ -54,6 +54,17 @@ npm ci && npm run build
 NODE_ENV=production npm start      # port 3000 behind the TLS proxy; run under systemd or pm2
 ```
 
+### CI/CD (GitHub Actions → VPS)
+
+`.github/workflows/ci.yml` runs typecheck, lint and the test suite on every pull request and push. A push to `main` that passes is deployed:
+
+1. The runner connects over SSH with a deploy-only key (`DEPLOY_SSH_KEY`, host pinned by `DEPLOY_KNOWN_HOSTS`, plus `DEPLOY_HOST`/`DEPLOY_USER`).
+2. On the server that key is listed in `~/.ssh/authorized_keys` as `command="/home/uthsob/swe-day-2027/deploy/deploy.sh",restrict …`. It can run that script and nothing else: no shell, no forwarding.
+3. `deploy/deploy.sh` resets the checkout to `origin/main`, builds the image, runs `db:indexes` and `db:migrate`, restarts `app` and `cron`, and waits for the health check. If the new container never turns healthy it restores the previous image and the job fails.
+4. The workflow then checks `/api/v1/health/readiness` through the public URL.
+
+Secrets stay in `deploy/.env` on the server (untracked, so the reset keeps it). To rotate the deploy key: generate a new one, replace the line in `authorized_keys`, and update `DEPLOY_SSH_KEY` with `gh secret set`.
+
 ## 5. Background jobs
 
 Jobs are HTTP endpoints protected by `Authorization: Bearer $CRON_SECRET`. Each one is lease-based or conditional, so overlapping or retried runs are safe.
