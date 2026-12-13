@@ -10,19 +10,26 @@ import { fmtBDT } from "@/lib/platform-utils";
 import { DEMO_MODE } from "@/lib/demo-mode";
 
 export default function PaymentPage() {
-  const q = useServiceQuery(() => Promise.all([api.getMyPayment(), api.getPaymentOptions()]), []);
+  const q = useServiceQuery(() => Promise.all([api.getMyPayments(), api.getPaymentOptions()]), []);
   return (
     <>
       <PageHeader eyebrow="Registration" title="Payment" description="Send the fee to one of the listed numbers, then enter the transaction ID. Organizers verify each payment before your ticket is issued." />
       {DEMO_MODE && <Notice tone="warning" className="mb-5">Demo: no money moves and nothing is verified for real. Use made-up transaction IDs.</Notice>}
-      <Async q={q} empty={([p]) => !p && <EmptyState icon={<Wallet className="size-5" />} title="Nothing to pay">Your registration has no fee due.</EmptyState>}>
-        {([p, opts]) => <PaymentCard key={`${p!.status}:${p!.transactionRef}`} payment={p!} accounts={opts.accounts} onChanged={q.reload} />}
+      <Async q={q} empty={([list]) => !list.length && <EmptyState icon={<Wallet className="size-5" />} title="Nothing to pay">Your registration has no fee due.</EmptyState>}>
+        {([list, opts]) => (
+          <div className="space-y-8">
+            {/* Unpaid first, so what's owed is at the top. */}
+            {[...list].sort((a, b) => Number(!["pending", "rejected"].includes(a.status)) - Number(!["pending", "rejected"].includes(b.status))).map((p) => (
+              <PaymentCard key={`${p.id}:${p.status}:${p.transactionRef}`} payment={p} accounts={opts.accounts} onChanged={q.reload} />
+            ))}
+          </div>
+        )}
       </Async>
     </>
   );
 }
 
-function PaymentCard({ payment: p, accounts, onChanged }: { onChanged: () => void; payment: NonNullable<Awaited<ReturnType<typeof api.getMyPayment>>>; accounts: Awaited<ReturnType<typeof api.getPaymentOptions>>["accounts"] }) {
+function PaymentCard({ payment: p, accounts, onChanged }: { onChanged: () => void; payment: Awaited<ReturnType<typeof api.getMyPayments>>[number]; accounts: Awaited<ReturnType<typeof api.getPaymentOptions>>["accounts"] }) {
   const reported = !!p.transactionRef && p.transactionRef !== "—";
   const open = p.status === "pending" || p.status === "rejected";
   const [editing, setEditing] = useState(!reported || p.status === "rejected");
@@ -46,7 +53,7 @@ function PaymentCard({ payment: p, accounts, onChanged }: { onChanged: () => voi
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="mono-label text-ink/60">Amount due · {p.ref}</p>
+            <p className="mono-label text-ink/60">{p.purpose ?? "Amount due"} · {p.ref}</p>
             <p className="font-display text-3xl font-bold">{fmtBDT(p.expected)}</p>
           </div>
           <StatusPill status={p.status} />

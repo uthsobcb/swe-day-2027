@@ -18,7 +18,7 @@ type Row = Payment & { name: string; registrationRef: string };
 
 const h = col<Row>();
 const baseColumns = h.columns([
-  h.accessor("ref", { header: "Payment ref", cell: (c) => <span className="font-mono text-xs whitespace-nowrap">{c.getValue()}</span> }),
+  h.accessor("ref", { header: "Payment ref", cell: (c) => <span className="whitespace-nowrap"><span className="font-mono text-xs">{c.getValue()}</span>{c.row.original.purpose && <span className="block text-xs text-ink/55">{c.row.original.purpose}</span>}</span> }),
   h.accessor("name", { header: "Participant", cell: (c) => <Link onClick={(e) => e.stopPropagation()} href={`/admin/registrations/${c.row.original.participantId}`} className="font-semibold hover:underline">{c.getValue()}</Link> }),
   h.accessor("registrationRef", { header: "Registration", cell: (c) => <span className="font-mono text-xs whitespace-nowrap">{c.getValue()}</span> }),
   h.accessor("method", { header: "Method", filterFn: "equalsString" }),

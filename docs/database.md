@@ -124,11 +124,11 @@ Indexes:
 
 ## Payment
 
-References: `eventId` → EventSettings, `registrationId` → Registration, `participantId` → Participant, `verifiedBy` → User.
+References: `eventId` → EventSettings, `registrationId` → Registration, `segmentId` → Segment, `participantId` → Participant, `verifiedBy` → User.
 
 Indexes:
 - `{"paymentReference":1}` (unique)
-- `{"registrationId":1}` (unique)
+- `{"registrationId":1,"segmentId":1}` (unique)
 - `{"providerTransactionId":1}` (unique, partial {"providerTransactionId":{"$type":"string"}})
 - `{"eventId":1,"status":1,"createdAt":-1}`
 

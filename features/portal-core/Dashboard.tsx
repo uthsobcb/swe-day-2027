@@ -36,6 +36,7 @@ function Dashboard({ participant: p, userId }: { participant: Participant; userI
   const subs = useServiceQuery(() => api.getSubmissionsForParticipant(p.id), [p.id]);
   const notes = useServiceQuery(() => api.getNotifications(userId), [userId]);
   const ann = useServiceQuery(() => api.getAnnouncementsFor(userId), [userId]);
+  const pays = useServiceQuery(() => api.getMyPayments(), [p.id]);
   const photo = useDemoStore((s) => s.ephemeral.photos[p.id]);
   const { run, pending } = useAction();
 
@@ -48,6 +49,10 @@ function Dashboard({ participant: p, userId }: { participant: Participant; userI
   const todos: Todo[] = [];
   if (!p.emailVerified) todos.push({ id: "verify", icon: Mail, title: "Verify your email", body: "Confirm your address so we can reach you about your ticket.", href: "/verify-email", cta: "Verify", tone: "urgent" });
   if (t?.status === "payment_pending") todos.push({ id: "pay", icon: Wallet, title: "Complete payment", body: "Send the fee to a listed number and enter the transaction ID. Your ticket activates once payment is verified.", href: "/portal/payment", cta: "Pay", tone: "normal" });
+  for (const x of pays.data ?? []) {
+    if (x.purpose && x.purpose !== "Registration fee" && ((x.status === "pending" && !x.transactionRef) || x.status === "rejected"))
+      todos.push({ id: `pay-${x.id}`, icon: Wallet, title: `Pay for ${x.purpose}`, body: `৳${x.expected} confirms your place in this segment.`, href: "/portal/payment", cta: "Pay", tone: "normal" });
+  }
   if (t?.status === "registration_pending" || t?.status === "verification_pending") todos.push({ id: "review", icon: CheckCircle2, title: "Registration under review", body: t.status === "verification_pending" ? "Organizers requested a correction or verification. Check your notifications." : "Nothing to do yet. We'll notify you when you're approved.", href: "/portal/notifications", cta: "Notifications", tone: "info" });
   for (const inv of teams.data?.invitations ?? []) todos.push({ id: inv.id, icon: Users, title: `Invitation from ${inv.team.name}`, body: `${inv.team.segment.name}: accept or decline.`, href: "/portal/teams", cta: "Respond", tone: "urgent" });
   for (const s of segs.data ?? []) {

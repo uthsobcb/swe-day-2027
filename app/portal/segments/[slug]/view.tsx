@@ -53,7 +53,7 @@ function NotRegistered({ seg, pid }: { seg: NonNullable<Awaited<ReturnType<typeo
       <EmptyState
         title="You're not registered for this segment"
         action={seg.admin.registration === "open"
-          ? <Button loading={pending === "r"} onClick={() => run("r", () => api.registerForSegment(pid, seg.slug), `Registered for ${seg.name}. Pending approval.`)}>Register for {seg.short}</Button>
+          ? <Button loading={pending === "r"} onClick={() => run("r", () => api.registerForSegment(pid, seg.slug), (x) => x.feeDue ? `Registered for ${seg.name}. Pay ৳${x.feeDue} from the Payment page to complete it.` : `Registered for ${seg.name}. Pending approval.`)}>Register for {seg.short}</Button>
           : <StatusPill status="closed" label="Registration not open" />}
       >
         Register to unlock your workspace: checklist, team, submission and schedule.

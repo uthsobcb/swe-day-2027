@@ -193,7 +193,7 @@ export const mockService: EventService = {
   }),
   resendVerification: () => run(() => undefined),
   getPaymentOptions: () => run(() => ({ paymentRequired: true, currency: "BDT", accounts: (db().paymentAccounts ?? []).filter((a) => a.active) })),
-  getMyPayment: () => run(() => db().payments.find((x) => x.participantId === db().participants.find((p) => p.userId === st().session.userId)?.id) ?? null),
+  getMyPayments: () => run(() => db().payments.filter((x) => x.participantId === db().participants.find((p) => p.userId === st().session.userId)?.id).map((p) => ({ ...p, purpose: "Registration fee" }))),
   submitPaymentEvidence: (paymentId, e) => mutate((d) => {
     const pay = must(d.payments.find((x) => x.id === paymentId), "Payment");
     if (pay.status !== "pending" && pay.status !== "rejected") throw new ServiceError("conflict", `This payment is already ${pay.status}.`);
@@ -273,7 +273,7 @@ export const mockService: EventService = {
     const sr = existing ?? { id: `sr-${rand(6)}`, participantId: pid, segmentSlug: slug, status: "pending_approval" as const, at: now(), rulesAcknowledged: false };
     sr.status = "pending_approval";
     if (!existing) d.segmentRegistrations.push(sr);
-    return sr;
+    return { ...sr, feeDue: 0 }; // ponytail: the demo doesn't charge segment add-ons
   }),
   withdrawFromSegment: (pid, slug) => mutate((d) => {
     const sr = must(d.segmentRegistrations.find((s) => s.participantId === pid && s.segmentSlug === slug), "Segment registration");

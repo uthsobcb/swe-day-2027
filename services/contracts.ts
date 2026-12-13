@@ -125,7 +125,8 @@ export interface EventService {
   updateParticipant(id: string, patch: Partial<Participant>): Promise<Participant>;
   getParticipantTicket(participantId: string): Promise<Ticket>;
   getParticipantSegments(participantId: string): Promise<ParticipantSegment[]>;
-  registerForSegment(participantId: string, slug: string): Promise<SegmentRegistration>;
+  /** feeDue: BDT now owed for this segment (added after registration), 0 when free. */
+  registerForSegment(participantId: string, slug: string): Promise<SegmentRegistration & { feeDue: number }>;
   withdrawFromSegment(participantId: string, slug: string): Promise<void>;
   acknowledgeRules(participantId: string, slug: string): Promise<void>;
   getNotifications(userId: string): Promise<AppNotification[]>;
@@ -137,7 +138,8 @@ export interface EventService {
   getCertificates(participantId: string): Promise<Certificate[]>;
   /** Public: whether a fee is collected and the active accounts to pay into. */
   getPaymentOptions(): Promise<PaymentOptions>;
-  getMyPayment(): Promise<Payment | null>;
+  /** Every payment the signed-in participant owes or paid: the registration fee and any segment add-ons. */
+  getMyPayments(): Promise<Payment[]>;
   submitPaymentEvidence(paymentId: string, evidence: { method: string; transactionId: string }): Promise<void>;
 
   /* segments & schedule */

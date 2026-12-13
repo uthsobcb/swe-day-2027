@@ -6,5 +6,16 @@ import type mongoose from "mongoose";
  */
 export type Migration = { id: string; description: string; destructive?: boolean; up: (db: mongoose.mongo.Db) => Promise<void> };
 
-// Empty until a schema change needs a data migration. Add entries at the end, never reorder.
-export const migrations: Migration[] = [];
+// Add entries at the end, never reorder.
+export const migrations: Migration[] = [
+  {
+    id: "2026-12-14-payment-per-segment",
+    description: "payments: one per registration and segment (segment add-ons), replacing one per registration",
+    async up(db) {
+      // db:indexes creates { registrationId, segmentId } first; this drops the old unique index that blocks add-ons.
+      const payments = db.collection("payments");
+      if ((await payments.indexExists("registrationId_1").catch(() => false))) await payments.dropIndex("registrationId_1");
+      await payments.updateMany({ segmentId: { $exists: false } }, { $set: { segmentId: null } });
+    },
+  },
+];

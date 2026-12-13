@@ -8,6 +8,7 @@ import { useAction, useServiceQuery, useSession } from "@/hooks/use-service";
 import { Async, Button, ConfirmButton, EmptyState, Modal, PageHeader, StatusPill, Chip } from "@/components/ui/app-kit";
 import { accentStyle } from "@/lib/accent";
 import { categoryLabel } from "@/config/segments";
+import { event } from "@/config/event";
 import { kindLabel } from "@/features/portal-competition/shared";
 
 const groups: { id: string; label: string; match: string[] }[] = [
@@ -99,6 +100,10 @@ function BrowseModal({ open, onClose, pid, mine }: { open: boolean; onClose: () 
   const all = useServiceQuery(() => (open ? api.getSegments() : Promise.resolve([] as SegmentView[])), [open]);
   const { run, pending } = useAction();
   const [pick, setPick] = useState<SegmentView | null>(null);
+  const payOpts = useServiceQuery(() => api.getPaymentOptions(), []);
+  const fees = event.registration.fees;
+  // Display only; the server decides the actual charge (and reports it back as feeDue).
+  const pickFee = pick && payOpts.data?.paymentRequired && fees && !fees.freeSegments.includes(pick.slug) && !fees.chargedOnApproval.includes(pick.slug) ? fees.perSegment : 0;
   const taken = new Set(mine.map((m) => m.slug));
   return (
     <>
@@ -132,7 +137,7 @@ function BrowseModal({ open, onClose, pid, mine }: { open: boolean; onClose: () 
         open={!!pick}
         onClose={() => setPick(null)}
         title={`Register for ${pick?.name ?? ""}?`}
-        description="Your registration will be pending until organizers approve it. Rules, eligibility and team sizes will be published in the segment workspace."
+        description={`${pickFee ? `This adds ৳${pickFee}, payable from your Payment page; the segment is confirmed once the payment is verified. ` : ""}Your registration will be pending until organizers approve it. Rules, eligibility and team sizes will be published in the segment workspace.`}
         size="sm"
         footer={
           <>
@@ -141,7 +146,7 @@ function BrowseModal({ open, onClose, pid, mine }: { open: boolean; onClose: () 
               loading={pending === "reg"}
               onClick={async () => {
                 if (!pick) return;
-                const r = await run("reg", () => api.registerForSegment(pid, pick.slug), `Registered for ${pick.name}. Pending approval.`);
+                const r = await run("reg", () => api.registerForSegment(pid, pick.slug), (x) => x.feeDue ? `Registered for ${pick.name}. Pay ৳${x.feeDue} from the Payment page to complete it.` : `Registered for ${pick.name}. Pending approval.`);
                 if (r) { setPick(null); onClose(); }
               }}
             >

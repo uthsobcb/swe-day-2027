@@ -63,7 +63,7 @@ export type Participant = {
 export type RegistrationStatus = "pending" | "approved" | "correction_requested" | "rejected" | "cancelled";
 export type Registration = { id: ID; participantId: ID; ref: string; createdAt: ISODate; status: RegistrationStatus; history: StatusEvent[] };
 
-export type PaymentStatus = "not_required" | "pending" | "verified" | "rejected" | "refunded" | "failed" | "waived";
+export type PaymentStatus = "not_required" | "pending" | "verified" | "rejected" | "refunded" | "failed" | "waived" | "cancelled";
 export type Payment = {
   id: ID;
   ref: string;
@@ -77,6 +77,8 @@ export type Payment = {
   status: PaymentStatus;
   /** Why finance staff rejected the reported transfer (shown to the participant). */
   rejectionReason?: string;
+  /** "Registration fee", or the name of a segment added after registration. */
+  purpose?: string;
   history: StatusEvent[];
 };
 

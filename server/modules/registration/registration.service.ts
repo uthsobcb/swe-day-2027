@@ -6,7 +6,7 @@ import { env } from "@/server/config/env";
 import { withTransaction } from "@/server/database/transaction";
 import { EventSettings } from "@/server/models/event-settings.model";
 import { Participant } from "@/server/models/participant.model";
-import { Payment } from "@/server/models/payment.model";
+import { PAYMENT_STATUSES, Payment } from "@/server/models/payment.model";
 import { Registration } from "@/server/models/registration.model";
 import { Segment } from "@/server/models/segment.model";
 import { SegmentRegistration } from "@/server/models/segment-registration.model";
@@ -197,14 +197,14 @@ export async function submitRegistration(id: Types.ObjectId | string, actor: Act
 }
 
 /** Creates (or revives a withdrawn) segment registration and takes a seat. */
-async function joinSegment(reg: { _id: Types.ObjectId; eventId: Types.ObjectId; participantId: Types.ObjectId; registrationStatus: string }, seg: SegmentDoc, session: ClientSession) {
+async function joinSegment(reg: { _id: Types.ObjectId; eventId: Types.ObjectId; participantId: Types.ObjectId; registrationStatus: string }, seg: SegmentDoc, session: ClientSession, awaitingPayment = false) {
   const existing = await SegmentRegistration.findOne({ participantId: reg.participantId, segmentId: seg._id }).session(session).lean();
   if (existing && existing.status !== "withdrawn") {
     if (existing.status === "pending" || existing.status === "approved") throw conflict(`You are already registered for ${seg.name}.`);
     throw forbidden(`You cannot register for ${seg.name} again.`);
   }
   await reserveSegmentSeat(seg, session);
-  const autoApprove = reg.registrationStatus === "confirmed" && !seg.approvalRequired;
+  const autoApprove = reg.registrationStatus === "confirmed" && !seg.approvalRequired && !awaitingPayment;
   const fields = { eventId: reg.eventId, registrationId: reg._id, participationType: seg.participationType, status: (autoApprove ? "approved" : "pending") as "approved" | "pending", registeredAt: new Date(), approvedAt: autoApprove ? new Date() : null, withdrawalReason: null };
   if (existing) {
     // Conditional on still being withdrawn, so two concurrent re-joins cannot both succeed.
@@ -247,8 +247,10 @@ export async function confirmRegistration(id: Types.ObjectId | string, actor: Ac
     verificationStatus: "verified", confirmedAt: now, reservationExpiresAt: null,
     ...(actor.userId ? { reviewedBy: actor.userId, reviewedAt: now } : {}),
   });
-  // Segments that need no coordinator approval are approved with the general registration.
-  const open = await Segment.find({ _id: { $in: (await SegmentRegistration.find({ registrationId: doc._id, status: "pending" }).session(session).select("segmentId").lean()).map((s) => s.segmentId) }, approvalRequired: false }).session(session).select("_id").lean();
+  // Segments that need no coordinator approval are approved with the general registration, except add-ons still unpaid.
+  const unpaid = await Payment.distinct("segmentId", { registrationId: doc._id, segmentId: { $ne: null }, status: { $in: ["pending", "rejected"] } }).session(session);
+  const pendingSegs = (await SegmentRegistration.find({ registrationId: doc._id, status: "pending" }).session(session).select("segmentId").lean()).map((s) => s.segmentId);
+  const open = await Segment.find({ _id: { $in: pendingSegs, $nin: unpaid }, approvalRequired: false }).session(session).select("_id").lean();
   if (open.length) {
     await SegmentRegistration.updateMany({ registrationId: doc._id, status: "pending", segmentId: { $in: open.map((s) => s._id) } }, { $set: { status: "approved", approvedAt: now, approvedBy: actor.userId } }, { session });
   }
@@ -305,9 +307,38 @@ async function activeRegistration(participantId: string, session: ClientSession)
 export async function registerForSegment(participantId: string, slug: string, actor: ActorRef, session: ClientSession) {
   const { ev, reg } = await activeRegistration(participantId, session);
   const [seg] = await assertSegmentsSelectable(ev, [slug], reg.participantCategory, session);
-  await joinSegment(reg, seg, session);
-  await audit({ actorId: actor.userId, actorRole: actor.role, action: "segment_registration.create", resourceType: "Segment", resourceId: String(seg._id), newState: { participantId }, requestId: actor.requestId }, session);
-  return SegmentRegistration.findOne({ participantId, segmentId: seg._id }).session(session).lean();
+  // Segments added after submission were not in the registration fee, so they are charged on their own.
+  const fee = ev.paymentRequired && seg.feeChargedOn !== "approval" && Number.isInteger(seg.feeMinorUnits) && seg.feeMinorUnits! > 0 ? seg.feeMinorUnits! : 0;
+  const prior = fee ? await Payment.findOne({ registrationId: reg._id, segmentId: seg._id }).session(session).lean() : null;
+  const alreadyPaid = prior?.status === "verified" || prior?.status === "waived";
+  const charge = fee > 0 && !alreadyPaid;
+  await joinSegment(reg, seg, session, charge);
+  let payment = null;
+  if (charge) payment = await chargeSegment(reg, seg._id, fee, prior, actor, session);
+  await audit({ actorId: actor.userId, actorRole: actor.role, action: "segment_registration.create", resourceType: "Segment", resourceId: String(seg._id), newState: { participantId, feeMinorUnits: charge ? fee : 0 }, requestId: actor.requestId }, session);
+  const sr = await SegmentRegistration.findOne({ participantId, segmentId: seg._id }).session(session).lean();
+  return { ...sr!, payment };
+}
+
+/** Opens (or re-opens) the add-on payment for a segment joined after submission. Never marks anything paid. */
+async function chargeSegment(reg: { _id: Types.ObjectId; eventId: Types.ObjectId; participantId: Types.ObjectId; currency?: string }, segmentId: Types.ObjectId, fee: number, prior: { _id: Types.ObjectId; status: (typeof PAYMENT_STATUSES)[number] } | null, actor: ActorRef, session: ClientSession) {
+  const now = new Date();
+  const by = actor.userId ?? "system";
+  if (prior?.status === "pending" || prior?.status === "rejected") return { id: String(prior._id), amountMinorUnits: fee };
+  if (prior) {
+    // Cancelled or refunded earlier: the participant re-joined, so the fee is due again.
+    await Payment.updateOne(
+      { _id: prior._id, status: prior.status },
+      { $set: { status: "pending", amountMinorUnits: fee, providerTransactionId: null, method: "", rejectionReason: null, verifiedAt: null, verifiedBy: null, refundedAmountMinorUnits: 0 }, $push: { statusHistory: { at: now, by, from: prior.status, to: "pending", reason: "Segment joined again" } } },
+      { session },
+    );
+    return { id: String(prior._id), amountMinorUnits: fee };
+  }
+  const [p] = await Payment.create(
+    [{ eventId: reg.eventId, registrationId: reg._id, segmentId, participantId: reg.participantId, paymentReference: await nextReference("payment", session), amountMinorUnits: fee, currency: reg.currency ?? "BDT", statusHistory: [{ at: now, by, to: "pending", reason: "Segment added after registration" }] }],
+    { session },
+  );
+  return { id: String(p._id), amountMinorUnits: fee };
 }
 
 export async function withdrawFromSegment(participantId: string, slug: string, reason: string | null, actor: ActorRef, session: ClientSession) {
@@ -322,6 +353,12 @@ export async function withdrawFromSegment(participantId: string, slug: string, r
   if (!sr) throw notFound("Segment registration");
   if (sr.teamId) throw conflict("Leave your team before withdrawing from this segment.");
   await releaseSegmentSeat(seg._id, session);
+  // An unpaid add-on for this segment is no longer owed. Paid ones stay; refunds are a finance decision.
+  await Payment.updateOne(
+    { participantId, segmentId: seg._id, status: { $in: ["pending", "rejected"] } },
+    { $set: { status: "cancelled" }, $push: { statusHistory: { at: new Date(), by: actor.userId ?? "system", to: "cancelled", reason: "Segment withdrawn" } } },
+    { session },
+  );
   await audit({ actorId: actor.userId, actorRole: actor.role, action: "segment_registration.withdraw", resourceType: "Segment", resourceId: String(seg._id), newState: { participantId }, reason, requestId: actor.requestId }, session);
 }
 

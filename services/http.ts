@@ -164,11 +164,11 @@ const derivedPayment = (r: BRegistration): Payment => ({
 });
 type BPayment = {
   id: string; paymentReference: string; registrationId: string; participantId: string; method: string; amountMinorUnits: number; providerTransactionId: string | null;
-  status: string; statusHistory: BHistory[]; participantName?: string; registrationReference?: string; rejectionReason?: string | null;
+  status: string; statusHistory: BHistory[]; participantName?: string; registrationReference?: string; rejectionReason?: string | null; purpose?: string;
 };
 const toPayment = (p: BPayment): Payment => ({
   id: p.id, ref: p.paymentReference, registrationId: p.registrationId, participantId: p.participantId, method: p.method || "—", expected: p.amountMinorUnits / 100,
-  received: p.status === "verified" ? p.amountMinorUnits / 100 : 0, transactionRef: p.providerTransactionId ?? "", status: PAYMENT[p.status] ?? "pending", history: toHistory(p.statusHistory), rejectionReason: p.rejectionReason ?? undefined,
+  received: p.status === "verified" ? p.amountMinorUnits / 100 : 0, transactionRef: p.providerTransactionId ?? "", status: PAYMENT[p.status] ?? "pending", history: toHistory(p.statusHistory), rejectionReason: p.rejectionReason ?? undefined, purpose: p.purpose,
 });
 const PAY_ACTION: Partial<Record<PaymentStatus, string>> = { verified: "verify", rejected: "reject", waived: "waive", refunded: "refund" };
 
@@ -485,10 +485,7 @@ const implemented: Partial<EventService> = {
     return post<string[]>(`/participants/me/favorites/${encodeURIComponent(activityId)}`);
   },
   getPaymentOptions: () => get<PaymentOptions>("/public/payment-options"),
-  async getMyPayment() {
-    const [p] = await get<BPayment[]>("/payments/me");
-    return p ? toPayment(p) : null;
-  },
+  getMyPayments: async () => (await get<BPayment[]>("/payments/me")).map(toPayment),
   async submitPaymentEvidence(paymentId, evidence) {
     await post(`/payments/${paymentId}/evidence`, evidence);
   },
@@ -528,8 +525,8 @@ const implemented: Partial<EventService> = {
       }));
   },
   async registerForSegment(participantId, slug) {
-    const sr = await post<{ _id: string; status: string; registeredAt: string; rulesAcknowledgedAt: string | null }>(`/segments/${encodeURIComponent(slug)}/register`);
-    return toSegmentRegistration({ id: sr._id, status: sr.status, registeredAt: sr.registeredAt, rulesAcknowledgedAt: sr.rulesAcknowledgedAt, segment: { slug } }, participantId);
+    const sr = await post<{ _id: string; status: string; registeredAt: string; rulesAcknowledgedAt: string | null; payment: { amountMinorUnits: number } | null }>(`/segments/${encodeURIComponent(slug)}/register`);
+    return { ...toSegmentRegistration({ id: sr._id, status: sr.status, registeredAt: sr.registeredAt, rulesAcknowledgedAt: sr.rulesAcknowledgedAt, segment: { slug } }, participantId), feeDue: (sr.payment?.amountMinorUnits ?? 0) / 100 };
   },
   withdrawFromSegment: (_pid, slug) => post(`/segments/${encodeURIComponent(slug)}/withdraw`).then(() => undefined),
   acknowledgeRules: (_pid, slug) => post(`/segments/${encodeURIComponent(slug)}/acknowledge-rules`).then(() => undefined),

@@ -4,6 +4,8 @@ import { withTransaction } from "@/server/database/transaction";
 import { Participant } from "@/server/models/participant.model";
 import { PAYMENT_STATUSES, Payment } from "@/server/models/payment.model";
 import { Registration } from "@/server/models/registration.model";
+import { Segment } from "@/server/models/segment.model";
+import { SegmentRegistration } from "@/server/models/segment-registration.model";
 import { audit } from "@/server/modules/audit/audit.service";
 import { currentEvent } from "@/server/modules/event/event.service";
 import { tryAutoConfirm } from "@/server/modules/registration/registration.service";
@@ -22,7 +24,7 @@ const loadPayment = (id: string, session?: ClientSession) => (Types.ObjectId.isV
 
 export function paymentDto(p: PaymentDoc) {
   return {
-    id: String(p._id), paymentReference: p.paymentReference, registrationId: String(p.registrationId), participantId: String(p.participantId),
+    id: String(p._id), paymentReference: p.paymentReference, registrationId: String(p.registrationId), participantId: String(p.participantId), segmentId: p.segmentId ? String(p.segmentId) : null,
     provider: p.provider, method: p.method, amountMinorUnits: p.amountMinorUnits, currency: p.currency, providerTransactionId: p.providerTransactionId,
     status: p.status, verifiedAt: p.verifiedAt, rejectionReason: p.rejectionReason, refundedAmountMinorUnits: p.refundedAmountMinorUnits,
     statusHistory: p.statusHistory, createdAt: p.createdAt, updatedAt: p.updatedAt,
@@ -31,8 +33,19 @@ export function paymentDto(p: PaymentDoc) {
 
 /* ───────── participant ───────── */
 
+/** What each payment is for: the registration fee, or a segment added later (by name). */
+async function withPurpose<T extends { segmentId?: Types.ObjectId | null }>(rows: T[]) {
+  const segs = await Segment.find({ _id: { $in: rows.map((r) => r.segmentId).filter(Boolean) } }).select("name slug").lean();
+  return (r: T) => {
+    const s = r.segmentId && segs.find((x) => x._id.equals(r.segmentId!));
+    return s ? { purpose: s.name, segmentSlug: s.slug } : { purpose: "Registration fee", segmentSlug: null };
+  };
+}
+
 export async function myPayments(participantId: Types.ObjectId) {
-  return (await Payment.find({ participantId }).sort({ createdAt: -1 }).lean()).map(paymentDto);
+  const rows = await Payment.find({ participantId, status: { $ne: "cancelled" } }).sort({ createdAt: 1 }).lean();
+  const purpose = await withPurpose(rows);
+  return rows.map((p) => ({ ...paymentDto(p), ...purpose(p) }));
 }
 
 /* ───────── where to pay ───────── */
@@ -88,7 +101,7 @@ export async function recordEvidence(p: PaymentDoc, input: { method: string; tra
     throw e.code === 11000 ? conflict("This transaction ID was already used for another payment.", [{ path: "payment.transactionId", message: "already used" }]) : e;
   });
   if (!r.modifiedCount) throw conflict("The payment changed. Reload and try again.");
-  await Registration.updateOne({ _id: p.registrationId, registrationStatus: "pending" }, { $set: { paymentStatus: "pending", reservationExpiresAt: null } }, { session });
+  if (!p.segmentId) await Registration.updateOne({ _id: p.registrationId, registrationStatus: "pending" }, { $set: { paymentStatus: "pending", reservationExpiresAt: null } }, { session });
   await audit({ actorId: actorUserId, actorRole: "participant", action: "payment.evidence", resourceType: "Payment", resourceId: String(p._id), newState: { method: account.provider, transactionId: input.transactionId }, requestId }, session);
 }
 
@@ -102,7 +115,7 @@ export async function submitEvidence(participantId: Types.ObjectId, id: string, 
 
 /** During registration: attaches the reported transfer to the payment the registration just created. */
 export async function evidenceForRegistration(registrationId: Types.ObjectId, input: { method: string; transactionId: string }, actorUserId: string, requestId: string, session: ClientSession) {
-  const p = await Payment.findOne({ registrationId }).session(session).lean();
+  const p = await Payment.findOne({ registrationId, segmentId: null }).session(session).lean();
   if (!p) throw invalid("No payment is due for this registration.", [{ path: "payment", message: "nothing to pay" }]);
   await recordEvidence(p, input, actorUserId, requestId, session);
 }
@@ -122,13 +135,15 @@ export async function listPaymentsAdmin(actorOrNull: Actor | null, params: URLSe
     filter.$or = [{ paymentReference: q.toUpperCase() }, { providerTransactionId: { $regex: `^${escapeRegex(q.toUpperCase())}` } }, { registrationId: { $in: regs.map((r) => r._id) } }];
   }
   const [rows, total] = await Promise.all([Payment.find(filter).sort(page.sort).skip(page.skip).limit(page.pageSize).lean(), Payment.countDocuments(filter)]);
-  const [people, regs] = await Promise.all([
+  const [people, regs, purpose] = await Promise.all([
     Participant.find({ _id: { $in: rows.map((r) => r.participantId) } }).select("fullName").lean(),
     Registration.find({ _id: { $in: rows.map((r) => r.registrationId) } }).select("registrationReference").lean(),
+    withPurpose(rows),
   ]);
   return {
     rows: rows.map((p) => ({
       ...paymentDto(p),
+      ...purpose(p),
       participantName: people.find((x) => x._id.equals(p.participantId))?.fullName ?? "",
       registrationReference: regs.find((x) => x._id.equals(p.registrationId))?.registrationReference ?? "",
     })),
@@ -166,8 +181,12 @@ export async function decidePayment(actorOrNull: Actor | null, id: string, actio
     if (owner && String(owner.userId) === actor.userId) throw forbidden("You can't decide on your own payment.");
     if (!rule.from.includes(p.status)) throw conflict(`A ${p.status} payment can't be ${rule.to}.`);
     const reg = await Registration.findById(p.registrationId).select("registrationStatus").session(session).lean();
-    if (action !== "refund" && reg?.registrationStatus !== "pending") throw conflict(`The registration is ${reg?.registrationStatus ?? "missing"}.`);
-    if (action === "refund" && reg?.registrationStatus === "confirmed") throw conflict("Cancel the registration first, so its ticket is revoked.");
+    // A segment add-on is decided while the registration is pending or confirmed; it never touches the ticket.
+    const sr = p.segmentId ? await SegmentRegistration.findOne({ registrationId: p.registrationId, segmentId: p.segmentId }).session(session).lean() : null;
+    const live = p.segmentId ? ["pending", "confirmed"] : ["pending"];
+    if (action !== "refund" && !live.includes(reg?.registrationStatus ?? "")) throw conflict(`The registration is ${reg?.registrationStatus ?? "missing"}.`);
+    if (action === "refund" && !p.segmentId && reg?.registrationStatus === "confirmed") throw conflict("Cancel the registration first, so its ticket is revoked.");
+    if (action === "refund" && sr && ["pending", "approved"].includes(sr.status)) throw conflict("Withdraw the participant from the segment first.");
 
     const now = new Date();
     const r = await Payment.updateOne(
@@ -184,14 +203,19 @@ export async function decidePayment(actorOrNull: Actor | null, id: string, actio
       { session },
     );
     if (!r.modifiedCount) throw conflict("The payment changed. Reload and try again.");
-    await Registration.updateOne({ _id: p.registrationId }, { $set: { paymentStatus: rule.to } }, { session });
+    if (!p.segmentId) await Registration.updateOne({ _id: p.registrationId }, { $set: { paymentStatus: rule.to } }, { session });
+    // A paid add-on releases its segment: approved now if the registration is confirmed, else with the confirmation.
+    if (sr && (rule.to === "verified" || rule.to === "waived") && sr.status === "pending" && reg?.registrationStatus === "confirmed") {
+      const seg = await Segment.findById(p.segmentId).select("approvalRequired").session(session).lean();
+      if (seg && !seg.approvalRequired) await SegmentRegistration.updateOne({ _id: sr._id, status: "pending" }, { $set: { status: "approved", approvedAt: now, approvedBy: actor.userId } }, { session });
+    }
     await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: `payment.${action}`, resourceType: "Payment", resourceId: id, previousState: { status: p.status }, newState: { status: rule.to, amountMinorUnits: p.amountMinorUnits }, reason, requestId }, session);
     if (owner && (action === "verify" || action === "reject")) {
       await notify([owner.userId], `payment:${p._id}:${p.statusHistory.length}`, action === "verify"
         ? { type: "payment", title: "Payment verified", message: `Payment ${p.paymentReference} was verified.`, actionUrl: "/portal", resourceType: "Payment", resourceId: id }
         : { type: "payment", priority: "important", title: "Payment not accepted", message: `Payment ${p.paymentReference} was rejected: ${reason}`, actionUrl: "/portal", resourceType: "Payment", resourceId: id }, session);
     }
-    if (rule.to === "verified" || rule.to === "waived") await tryAutoConfirm(p.registrationId, session);
+    if (!p.segmentId && (rule.to === "verified" || rule.to === "waived")) await tryAutoConfirm(p.registrationId, session);
     return paymentDto((await loadPayment(id, session))!);
   });
 }
