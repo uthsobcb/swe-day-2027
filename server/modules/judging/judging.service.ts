@@ -16,6 +16,7 @@ import type { Actor } from "@/server/security/authentication";
 import { can, requireActiveAccount, requirePermission, scopeOf } from "@/server/security/authorization";
 import { conflict, forbidden, invalid, notFound } from "@/server/utils/errors";
 import { evaluationTotals, rubricProblems, scoreProblems, type Criterion, type Score } from "./scoring";
+import { notify } from "@/server/modules/notification/notification.service";
 
 type Id = Types.ObjectId | string;
 const ref = (actor: Actor) => ({ actorId: actor.userId, actorRole: actor.primaryRole });
@@ -321,6 +322,7 @@ export async function reopenEvaluation(actorOrNull: Actor | null, id: string, re
     );
     if (!r.modifiedCount) throw conflict("This evaluation changed. Reload and try again.");
     await syncSubmissionStatus(e.submissionId, actor.userId, session);
+    await notify([e.judgeId], `evaluation-reopened:${e._id}:${e.revision}`, { type: "evaluation", priority: "important", title: "An evaluation was reopened for correction", message: reason, actionUrl: "/judge", resourceType: "Evaluation", resourceId: id }, session);
     await audit({ ...ref(actor), action: "evaluation.reopen", resourceType: "Evaluation", resourceId: id, previousState: { status: "submitted", totalScore: e.totalScore }, reason, requestId }, session);
   });
 }

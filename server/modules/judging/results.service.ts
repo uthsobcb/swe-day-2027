@@ -1,4 +1,6 @@
 import "server-only";
+import { env } from "@/server/config/env";
+import { enqueue } from "@/server/integrations/queue/outbox";
 import { Types, type ClientSession } from "mongoose";
 import { withTransaction } from "@/server/database/transaction";
 import { Evaluation } from "@/server/models/evaluation.model";
@@ -18,6 +20,7 @@ import { conflict, invalid, notFound } from "@/server/utils/errors";
 import { userNames } from "@/server/modules/registration/admin-registration.service";
 import { publishedCriteria } from "./judging.service";
 import { aggregateTotals, rank, round2, type Aggregation, type TieRule } from "./scoring";
+import { notify, usersOfOwners } from "@/server/modules/notification/notification.service";
 
 /** Submissions that compete for results. Sent-back, rejected and draft ones don't. */
 const RANKED = ["submitted", "resubmitted", "underReview", "accepted", "evaluated"] as const;
@@ -184,6 +187,14 @@ export async function setResultStatus(actorOrNull: Actor | null, slug: string, t
     }
     const r = await ResultSet.updateOne({ _id: set._id, status: set.status, calculationVersion: set.calculationVersion }, { $set, $push: { statusHistory: hist } }, { session });
     if (!r.modifiedCount) throw conflict("The results changed. Reload and try again.");
+    // Only after the publish write succeeded, inside the same transaction.
+    if (to === "published") {
+      const rows = await Result.find({ segmentId: seg._id, calculationVersion: set.approvedVersion }).select("participantId teamId").session(session).lean();
+      const users = await usersOfOwners(rows, session);
+      await notify(users, `results:${seg._id}:${set.approvedVersion}`, { type: "results", priority: "important", title: `${seg.name} results are published`, actionUrl: "/portal/results", resourceType: "ResultSet", resourceId: String(seg._id) }, session);
+      const emails = await User.find({ _id: { $in: users } }).select("email name").session(session).lean();
+      for (const u of emails) await enqueue("email.send", { to: u.email, template: "resultsPublished", vars: { name: u.name, segment: seg.name, url: `${env().APP_URL}/portal/results` } }, `email:results:${seg._id}:${set.approvedVersion}:${u._id}`, session);
+    }
     await audited(actor, `results.${to}`, seg._id, { previousState: { status: set.status, publishedVersion: set.publishedVersion }, newState: $set, reason, requestId }, session);
   });
 }

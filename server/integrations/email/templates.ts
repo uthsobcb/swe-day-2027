@@ -41,5 +41,13 @@ export const templates = {
     subject: `We received your ${p.segment} submission`,
     ...layout(`Thanks, ${p.name}`, `Your submission "${p.title}" (${p.reference}) for ${p.segment} was received.`, { label: "View your submission", url: p.url }, "Until organizers start reviewing it, you can change and resubmit it in the portal while submissions are open."),
   }),
+  resultsPublished: (p: { name: string; segment: string; url: string }) => ({
+    subject: `${p.segment} results are published`,
+    ...layout(`Hi ${p.name}, results are out`, `The results for ${p.segment} at SWE-DAY 2027 are published.`, { label: "See your results", url: p.url }, "Results and any released judges' feedback are in the participant portal."),
+  }),
+  certificateIssued: (p: { name: string; title: string; url: string }) => ({
+    subject: "Your SWE-DAY 2027 certificate is ready",
+    ...layout(`Congratulations, ${p.name}`, `Your certificate "${p.title}" has been issued.`, { label: "Download your certificate", url: p.url }, "Each certificate carries a verification link that anyone can use to confirm it is genuine."),
+  }),
 };
 export type TemplateName = keyof typeof templates;

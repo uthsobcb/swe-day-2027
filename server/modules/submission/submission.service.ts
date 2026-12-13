@@ -21,6 +21,7 @@ import { conflict, forbidden, invalid, notFound } from "@/server/utils/errors";
 import { nextReference } from "@/server/utils/identifiers";
 import { escapeRegex, pagination } from "@/server/utils/pagination";
 import { answerProblems, publishProblems, type FormField } from "./submission.rules";
+import { notify, usersOfOwners } from "@/server/modules/notification/notification.service";
 
 type Id = Types.ObjectId | string;
 type SubmissionDoc = NonNullable<Awaited<ReturnType<typeof loadSubmission>>>;
@@ -345,6 +346,10 @@ export async function setSubmissionStatus(actorOrNull: Actor | null, id: string,
       { session },
     );
     if (!r.modifiedCount) throw conflict(`This submission is ${sub.status}; it can't move to ${to}.`);
+    const copy: Partial<Record<ReviewStatus, string>> = { changesRequested: "Changes requested on your submission", accepted: "Your submission was accepted", rejected: "Your submission was not accepted" };
+    if (copy[to]) {
+      await notify(await usersOfOwners([sub], session), `submission:${sub._id}:${sub.statusHistory.length}`, { type: "submission", priority: to === "accepted" ? "normal" : "important", title: copy[to]!, message: reason ?? "", actionUrl: "/portal/submissions", resourceType: "Submission", resourceId: id }, session);
+    }
     await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: `submission.${to}`, resourceType: "Submission", resourceId: id, previousState: { status: sub.status }, newState: { status: to }, reason, requestId }, session);
   });
 }

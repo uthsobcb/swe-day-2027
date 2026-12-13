@@ -11,6 +11,7 @@ import type { Actor } from "@/server/security/authentication";
 import { requirePermission } from "@/server/security/authorization";
 import { conflict, forbidden, notFound } from "@/server/utils/errors";
 import { escapeRegex, pagination } from "@/server/utils/pagination";
+import { notify } from "@/server/modules/notification/notification.service";
 
 type PaymentDoc = NonNullable<Awaited<ReturnType<typeof loadPayment>>>;
 type Status = (typeof PAYMENT_STATUSES)[number];
@@ -138,6 +139,11 @@ export async function decidePayment(actorOrNull: Actor | null, id: string, actio
     if (!r.modifiedCount) throw conflict("The payment changed. Reload and try again.");
     await Registration.updateOne({ _id: p.registrationId }, { $set: { paymentStatus: rule.to } }, { session });
     await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: `payment.${action}`, resourceType: "Payment", resourceId: id, previousState: { status: p.status }, newState: { status: rule.to, amountMinorUnits: p.amountMinorUnits }, reason, requestId }, session);
+    if (owner && (action === "verify" || action === "reject")) {
+      await notify([owner.userId], `payment:${p._id}:${p.statusHistory.length}`, action === "verify"
+        ? { type: "payment", title: "Payment verified", message: `Payment ${p.paymentReference} was verified.`, actionUrl: "/portal", resourceType: "Payment", resourceId: id }
+        : { type: "payment", priority: "important", title: "Payment not accepted", message: `Payment ${p.paymentReference} was rejected: ${reason}`, actionUrl: "/portal", resourceType: "Payment", resourceId: id }, session);
+    }
     if (rule.to === "verified" || rule.to === "waived") await tryAutoConfirm(p.registrationId, session);
     return paymentDto((await loadPayment(id, session))!);
   });

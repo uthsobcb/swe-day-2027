@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Types } from "mongoose";
-import { Evaluation, Result, ResultSet, RoleAssignment, Submission, User } from "@/server/models";
+import { Evaluation, Notification, Result, ResultSet, RoleAssignment, Submission, User } from "@/server/models";
 import { publishForm, saveDraft, saveFormDraft, submit } from "@/server/modules/submission/submission.service";
 import {
   assignJudges, getRubricForJudge, judgeAssignments, listEvaluationsAdmin, listJudges, publishRubric, removeAssignment, reopenEvaluation, saveEvaluation, saveRubricDraft,
@@ -131,6 +131,7 @@ describe("judging", () => {
     expect(await publicResults()).toEqual([]);
 
     await setResultStatus(admin(), "solo", "published", null, "req");
+    expect(await Notification.countDocuments({ userId: s1.p.userId, type: "results" })).toBe(1);
     expect((await myResults(s1.p.participant._id))[0]).toMatchObject({ published: true, result: { rank: 1, aggregateScore: 76.17, award: "Champion", tied: false }, feedback: [] });
     expect((await publicResults("solo"))[0].rows.map((r) => [r.title, r.rank, r.tied])).toEqual([["Rover", 1, false], ["Lander", 2, true], ["Probe", 2, true]]);
     await expect(adjustScore(admin(), "solo", s2.id, 1, "late", "req")).rejects.toMatchObject({ status: 409 });

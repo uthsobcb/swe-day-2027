@@ -21,6 +21,7 @@ import { can, requireAuth, requirePermission, scopeOf } from "@/server/security/
 import { conflict, forbidden, invalid, notFound } from "@/server/utils/errors";
 import { nextReference } from "@/server/utils/identifiers";
 import { escapeRegex, pagination } from "@/server/utils/pagination";
+import { notify } from "@/server/modules/notification/notification.service";
 
 type Id = Types.ObjectId | string;
 type TeamDoc = NonNullable<Awaited<ReturnType<typeof loadTeam>>>;
@@ -238,6 +239,7 @@ export async function inviteMember(team: TeamDoc, leaderId: Id, query: string, a
     if (await TeamInvitation.exists({ teamId: team._id, participantId: invitee._id, status: "pending" }).session(session)) throw conflict("An invitation is already pending.");
     const [inv] = await TeamInvitation.create([{ teamId: team._id, participantId: invitee._id, invitedBy: leaderId }], { session });
     await auditTeam(actor, "invite", team._id, { participantId: String(invitee._id) }, session);
+    await notify([invitee.userId], `team-invite:${inv._id}`, { type: "team_invite", priority: "important", title: `Invitation to join ${team.name}`, message: `For ${seg.name}. Accept or decline it on the Teams page.`, actionUrl: "/portal/teams", resourceType: "TeamInvitation", resourceId: String(inv._id) }, session);
     const to = await User.findById(invitee.userId).select("email").session(session).lean();
     if (to?.email) {
       const vars = { name: invitee.fullName, team: team.name, segment: seg.name, url: `${env().APP_URL}/portal/teams` };

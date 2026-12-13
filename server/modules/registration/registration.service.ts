@@ -16,6 +16,7 @@ import { audit } from "@/server/modules/audit/audit.service";
 import { currentEvent, eventRegistrationOpen, registrationFee, windowOpen, type EventDoc } from "@/server/modules/event/event.service";
 import { AppError, conflict, forbidden, invalid, notFound } from "@/server/utils/errors";
 import { nextReference } from "@/server/utils/identifiers";
+import { notify } from "@/server/modules/notification/notification.service";
 
 /** Who is acting: a user, or the system (cron, automatic confirmation). */
 export type ActorRef = { userId: string | null; role: string; requestId?: string };
@@ -255,6 +256,7 @@ export async function confirmRegistration(id: Types.ObjectId | string, actor: Ac
   await issueTicket(doc, actor, session);
   const participant = await Participant.findById(doc.participantId).session(session).select("userId fullName").lean();
   const user = await User.findById(participant!.userId).session(session).select("email").lean();
+  await notify([participant!.userId], `registration-confirmed:${doc._id}`, { type: "registration", priority: "important", title: "Your registration is confirmed", message: "Your e-ticket is ready in the portal.", actionUrl: "/portal/ticket", resourceType: "Registration", resourceId: String(doc._id) }, session);
   await enqueue("email.send", { to: user!.email, template: "registrationConfirmed", vars: { name: participant!.fullName, reference: doc.registrationReference, url: `${env().APP_URL}/portal` } }, `email:registration-confirmed:${doc._id}`, session);
   return doc;
 }
