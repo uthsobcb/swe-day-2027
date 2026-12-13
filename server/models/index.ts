@@ -22,3 +22,7 @@ export { TeamInvitation } from "./team-invitation.model";
 export { SubmissionForm } from "./submission-form.model";
 export { Submission } from "./submission.model";
 export { Payment } from "./payment.model";
+export { Rubric } from "./rubric.model";
+export { JudgeAssignment } from "./judge-assignment.model";
+export { Evaluation } from "./evaluation.model";
+export { Result, ResultSet } from "./result.model";
