@@ -67,7 +67,7 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 | tickets, `verifyTicket`, `checkInParticipant`, `listCheckIns` | `/tickets/*`, `/check-ins/*`, `/admin/tickets/*` | 3 |
 | teams, submission forms, submissions, rule acknowledgement | `/teams/*`, `/submissions/*`, `/segments/:slug/acknowledge-rules`, `/admin/forms/*`, `/admin/teams/*`, `/admin/submissions/*` | 4 |
 | admin segments, payments, participants, staff, audit | `/admin/segments/*`, `/admin/payments/*`, `/payments/*`, `/admin/participants/:id/*`, `/admin/staff/*`, `/admin/permissions`, `/admin/audit-logs/*` | 5 |
-| judges, rubrics, evaluations, results | `/admin/judges`, `/judge/*`, `/admin/rubrics/*`, results | 6 |
+| judges, rubrics, evaluations, results | `/admin/rubrics/*`, `/admin/judges/*`, `/admin/evaluations/*`, `/admin/results/*`, `/judge/*`, `/results/me`, `/public/results` | 6 |
 | announcements, schedule, certificates, analytics | `/admin/announcements`, `/admin/schedule`, `/certificates/*`, `/admin/analytics/*` | 7 |
 
 ## Registration model (phase 2)
@@ -125,6 +125,17 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 - **Staff:** `/admin/staff` (needs `staff.manage`) lists people with active role assignments. `invite` creates the account and emails a one-time activation link, or adds the role to an existing account without touching its password. `POST /admin/staff/:id/roles` grants a role (`replace: true` revokes the others in the same transaction). `DELETE …/roles/:assignmentId` revokes one. `revoke-access` revokes all and signs the person out. Rules: `assertCanGrant` (no permission you don't hold; superAdmin and eventAdmin only by a superAdmin), segment and checkpoint roles need a non-empty scope, nobody changes their own access, and the last active super administrator can't be removed. That last check writes a shared guard document, so two admins revoking each other at once conflict instead of both succeeding. Role permissions are code (`server/config/permissions.ts`); `GET /admin/permissions` shows the matrix, and the admin matrix is read-only outside demo mode.
 - **Audit:** `GET /admin/audit-logs/:id` returns one record with its redacted before and after states. There is no update or delete API.
 
+## Judging and results (phase 6)
+
+- **Rubrics:** one per segment, like forms: a working copy plus immutable published snapshots. Coordinators with `segment.update` edit and publish. Publishing needs at least one criterion and weights that add up to exactly 100. Editing a published rubric starts the next version.
+- **Scoring (`server/modules/judging/scoring.ts`):** for each evaluation, weighted = Σ (awarded ÷ maximum) × weight, which runs 0–100, and raw = Σ awarded. Per submission, the result is `weighted_mean` = mean(weighted), `mean` = mean(raw) or `sum` = Σ raw, plus any manual adjustments. Every step rounds to 2 decimals, half away from zero. Points are 0 to the maximum, with at most 2 decimals. The server computes every total; the browser never sends one.
+- **Assignments:** `judge.assign` holders (coordinators, in their segments) assign judges to submitted work, all or nothing. A judge needs an active judge role for that segment and can't judge their own or their team's work. Each active pair exists once (partial unique index). An assignment records the submitted version the judge reviews and moves the submission to `underReview`. Removing an assignment waives that judge and voids their evaluation.
+- **Judges:** `/judge/assignments` returns only the caller's active assignments in segments their role still covers. Each has the submitted copy's answers, with no participant or team identity, and the judge's own evaluation, never anyone else's. Saving re-pins the draft to the latest published rubric. Submitting validates every criterion and required feedback against it, then locks the evaluation. The evaluation deadline, if set, is enforced. When every active assignment of a submission is submitted, the submission becomes `evaluated`.
+- **Corrections:** reopening (with a reason) keeps the submitted revision in `revisions`, bumps `revision` and sends the submission back to `underReview`. Voiding lets the judge start again.
+- **Results:** `ResultSet` holds the rules (aggregation, tie rule, minimum evaluations, awards, adjustments, feedback release) and the publication pointer. The admin view is a live calculation and never leaves staff APIs (`result.approve`). Approving requires every submission to have at least the minimum number of judges with all their evaluations submitted. It writes an immutable snapshot of `Result` rows under a new `calculationVersion`. Publishing (`result.publish`) is one conditional write that points `publishedVersion` at the approved snapshot. Unpublishing clears the pointer. Recalculating or reopening never changes a published snapshot. Changing rules, awards or adjustments sends approved results back to draft and is refused while published. Adjustments need a reason and are audited.
+- **Ties:** `shared_rank` keeps equal scores on the same rank (1, 1, 3). `highest_max_criterion` orders them by the mean share of the heaviest criterion. Anything still equal shares a rank. Every shared rank is flagged `tied` for review.
+- **Participants and public:** `/results/me` and `/public/results` read only the published snapshot. Judges' feedback is visible to the participant only after `feedbackReleased`, with judges shown as "Judge 1", "Judge 2" and so on. The public view has no per-judge numbers.
+
 ## Running locally
 
 ```
@@ -168,7 +179,19 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
 - Frontend: `getSegments({ includeUnpublished })` and `getSegment(slug, { includeUnpublished })` use the admin API. Segment create, duplicate and settings, payments, account status, notes, segment assignment and staff are live. The staff modal gained a checkpoint picker for volunteer roles. Demo-only copy on the payments and staff screens shows only in demo mode.
 - Tests: `tests/integration/admin.test.ts` (scopes, escalation, the last super administrator under concurrent revocation, capacity and deadline guards, payment flow, note privacy) and more route tests.
 
+**Phase 6 (done):**
+- Models: Rubric, JudgeAssignment, Evaluation, ResultSet, Result.
+- API: admin rubrics (view, save draft, publish), judges (list, assign, remove), evaluations (list per submission, reopen, void), results (live view, rules and awards, adjust, approve, publish, unpublish, return to draft); judge assignments, rubric, save and submit evaluation; participant `/results/me`; `/public/results`.
+- Frontend: rubric builder, judge assignment, judge queue and scoring, results admin, the admin submission list's judges and progress, and participant results are live.
+- Tests: `tests/unit/scoring.test.ts` (rounding, bounds, totals, aggregation, ties) and `tests/integration/judging.test.ts` (conflict of interest, judge isolation, server totals, locking, deadlines, approval gating, snapshot publication, reopen history, waived judges).
+
 **Known gaps:**
+- Phase 6:
+  - No "results published" or "evaluation reopened" notifications yet (phase 7).
+  - Judging is always anonymous: judges never receive participant or team identity. There is no per-segment switch to reveal it.
+  - The judge admin page lists judges from staff role assignments; judges are added on the staff page (there is no separate `POST /admin/judges`). Judge organization isn't stored.
+  - Evaluation deadlines can be set through the API, but the assign dialog doesn't offer one yet.
+  - The public results endpoint isn't used by a public page yet.
 - Phase 5:
   - There's no participant payment screen yet; `GET /payments/me` and `POST /payments/:id/evidence` exist. With no fees configured, every registration is free, so no payment records are created.
   - No online payment provider: `/payments/initiate` and webhooks arrive with one, once official merchant credentials and policies exist.
