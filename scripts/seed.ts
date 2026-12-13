@@ -94,7 +94,7 @@ async function main() {
       const onApproval = fees.chargedOnApproval.includes(s.slug);
       await Segment.updateOne(
         { eventId: ev!._id, slug: s.slug, feeMinorUnits: null },
-        { $set: { feeMinorUnits: fees.perSegment * 100, feeChargedOn: onApproval ? "approval" : "registration", ...(onApproval ? { approvalRequired: true } : {}) } },
+        { $set: { feeMinorUnits: fees.freeSegments.includes(s.slug) ? 0 : fees.perSegment * 100, feeChargedOn: onApproval ? "approval" : "registration", ...(onApproval ? { approvalRequired: true } : {}) } },
       );
     }
   }
