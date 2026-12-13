@@ -65,13 +65,17 @@ export function Footer() {
 
         <div className="mt-6 flex flex-col justify-between gap-3 border-t border-paper/20 pt-6 text-sm text-paper/60 md:flex-row">
           <p>© {event.year} {event.organizer.department}, {event.organizer.university}.</p>
-          <div className="flex flex-wrap gap-5">
-            <p>
-              Crafted by{" "}
-              <a href="https://uthsob.dev" target="_blank" rel="noopener" className="font-semibold text-paper underline decoration-yellow decoration-2 underline-offset-4 hover:text-yellow">
-                Uthsob Chakraborty
-              </a>
-            </p>
+          <div className="flex flex-wrap items-center gap-5">
+            <a
+              href="https://uthsob.dev"
+              target="_blank"
+              rel="noopener"
+              className="font-display inline-flex -rotate-2 items-center gap-2 rounded-full border-[2.5px] border-ink bg-yellow px-4 py-1.5 font-bold text-ink shadow-[3px_3px_0_0_var(--color-paper)] transition hover:-translate-y-0.5 hover:rotate-0 hover:shadow-[5px_5px_0_0_var(--color-paper)] motion-reduce:transition-none"
+            >
+              <Star fill2="#B9F568" className="w-4 animate-spin-slow motion-reduce:animate-none" />
+              <span>Crafted by <span className="underline decoration-2 underline-offset-2">Uthsob Chakraborty</span></span>
+              <span aria-hidden>↗</span>
+            </a>
             <Link href="/privacy" className="hover:text-yellow">Privacy policy</Link>
             <Link href="/terms" className="hover:text-yellow">Terms & conditions</Link>
           </div>
