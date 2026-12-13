@@ -1,6 +1,6 @@
 "use client";
 import type { EventService } from "./contracts";
-import { mockService } from "./mock";
+import { mockService } from "@/services/mock";
 import { httpService } from "./http";
 import { DEMO_MODE } from "@/lib/demo-mode";
 

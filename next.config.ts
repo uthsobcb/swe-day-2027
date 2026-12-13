@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
+const demo = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -22,6 +23,8 @@ const nextConfig: NextConfig = {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
   turbopack: {
+    // Live builds swap the demo service and its fictional seed for empty stand-ins, so neither ships.
+    resolveAlias: demo ? {} : { "@/services/mock": "./services/mock.live.ts", "@/mocks/seed": "./mocks/seed.live.ts" },
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
