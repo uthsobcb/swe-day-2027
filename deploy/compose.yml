@@ -25,6 +25,8 @@ services:
       MONGODB_URI: mongodb://sweday-mongo:27017/?replicaSet=rs0
       APP_URL: https://${DOMAIN}
       AUTH_TRUST_HOST: "true"
+      # Behind Traefik, Auth.js otherwise builds callback URLs from the container's own host.
+      AUTH_URL: https://${DOMAIN}/api/auth
     depends_on: {mongo: {condition: service_healthy}}
     networks:
       default: {aliases: [sweday-app]}
