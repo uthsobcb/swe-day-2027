@@ -136,6 +136,48 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 - **Ties:** `shared_rank` keeps equal scores on the same rank (1, 1, 3). `highest_max_criterion` orders them by the mean share of the heaviest criterion. Anything still equal shares a rank. Every shared rank is flagged `tied` for review.
 - **Participants and public:** `/results/me` and `/public/results` read only the published snapshot. Judges' feedback is visible to the participant only after `feedbackReleased`, with judges shown as "Judge 1", "Judge 2" and so on. The public view has no per-judge numbers.
 
+## Communication, schedule and certificates (phase 7)
+
+- **Notifications:** one row per recipient, created by `notify(userIds, key, …)` inside the transaction of the change that causes it, so a rolled-back change notifies no one. The `(userId, dedupeKey)` unique index makes retries and repeated jobs harmless. Sources:
+  - registration confirmed
+  - payment verified or rejected
+  - team invitation
+  - submission changes requested, accepted or rejected
+  - evaluation reopened (to the judge)
+  - results published (after the publish write, plus an email)
+  - certificate issued (plus an email)
+  - schedule published
+  - announcements
+
+  `/notifications` returns only the caller's rows, newest first, paged with `?before=`. The portal badge polls `/notifications/unread-count` every 60 seconds and on navigation; there are no websockets.
+- **Announcements:**
+  - Statuses are draft, scheduled, published and archived. Text is plain (rendered as text), so there is no HTML to sanitize.
+  - Audiences are resolved from current records:
+    - all: participants with a pending or confirmed registration
+    - segment: pending or approved segment registrations
+    - team leaders and judges: optionally narrowed to one segment
+    - volunteers
+    - staff
+  - Coordinators (`announcement.manage`, segment-scoped) may only target their segments' participants, team leaders and judges.
+  - Publishing notifies the audience in the same transaction. `/api/v1/cron/announcements` publishes due scheduled ones, claiming each with a conditional write, so it never double-sends.
+  - The participant feed (`/announcements`) is computed from the reader's current audiences. `/public/announcements` shows only "all" announcements.
+- **Schedule editing:**
+  - Requires `segment.publish` (event admins). `PUT /admin/schedule/:key` creates a draft or updates an activity, and `DELETE` archives it.
+  - Edits to a published activity go live immediately.
+  - `POST /admin/schedule/status` with `published` publishes every draft and notifies registered participants; with `draft` it hides the schedule.
+  - Favourites are the participant's starred activity keys (`/participants/me/favorites`). Only published activities can be starred.
+- **Certificates:**
+  - Statuses: eligible → approved → issued, and any of them → revoked. `certificate.issue` generates, approves and issues; `certificate.revoke` revokes (a reason is required).
+  - "Generate eligible" creates records from data:
+    - participation: a confirmed registration and an entry-checkpoint scan
+    - competition: a confirmed registration and an approved segment registration
+    - winner and achievement: members of a submission with an award in the segment's published results
+    - special: refused, because there is no rule for it
+  - One certificate per participant, type and segment (unique index), so duplicates can't be generated or issued.
+  - Issuing requires `ENABLE_CERTIFICATES=true`. It snapshots the recipient's name and creates a random verification token, stored hashed and encrypted with `TICKET_ENCRYPTION_KEY`. It also notifies and emails the participant. Award certificates can only be issued while the results are still published.
+  - The PDF (`/certificates/:id/pdf`) is generated on demand from the snapshot, for the owner only, and carries the verification link and a QR code.
+  - `/public/certificates/verify/:token` returns only the reference, name, title and issue date, and returns `valid: false` once a certificate is revoked.
+
 ## Running locally
 
 ```
@@ -144,7 +186,7 @@ npm run db:indexes && npm run db:seed -- --dev && npm run admin:create -- --emai
 npm run dev                         # live mode; set NEXT_PUBLIC_DEMO_MODE=true for the old in-browser demo
 ```
 
-Emails are printed to the server log in development (no `RESEND_API_KEY`). Run the outbox with `curl -H "authorization: Bearer $CRON_SECRET" localhost:3000/api/v1/cron/outbox`.
+Emails are printed to the server log in development (no `RESEND_API_KEY`). Run the outbox with `curl -H "authorization: Bearer $CRON_SECRET" localhost:3000/api/v1/cron/outbox`. Schedule `/api/v1/cron/outbox` every minute, `/cron/announcements` every few minutes and `/cron/reservations` hourly.
 
 ## Phase status
 
@@ -185,9 +227,22 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
 - Frontend: rubric builder, judge assignment, judge queue and scoring, results admin, the admin submission list's judges and progress, and participant results are live.
 - Tests: `tests/unit/scoring.test.ts` (rounding, bounds, totals, aggregation, ties) and `tests/integration/judging.test.ts` (conflict of interest, judge isolation, server totals, locking, deadlines, approval gating, snapshot publication, reopen history, waived judges).
 
+**Phase 7 (done):**
+- Models: Notification, Announcement, Certificate, plus participant favourites.
+- API: notifications (list, unread count, read, read all); announcements (admin create, update, publish, schedule, unschedule, archive, audience count; participant feed; public feed); admin schedule editing and publishing; favourites; certificates (admin list, generate, approve, issue, revoke; participant list and PDF; public verification); cron job `announcements`.
+- Frontend: notifications, the unread badge, the dashboard announcements, schedule favourites, schedule editing, the announcements admin, and certificates (admin and portal) are live. `LATER` in `services/http.ts` is empty.
+- Tests: `tests/integration/engagement.test.ts`.
+
 **Known gaps:**
+- Phase 7:
+  - The live operations page and reports page build their figures in the browser from the existing admin endpoints. The spec's dedicated `/admin/live/*` and `/admin/reports/*` endpoints (generated, downloadable reports) aren't built.
+  - There's no deadline-reminder job and no notifications for ticket revocation or team membership changes. Announcements don't send email.
+  - Announcement attachments aren't supported. Rich text isn't either; messages are plain text.
+  - There's no public page for certificate verification. The link opens the JSON endpoint.
+  - Special certificates can't be generated, and there's no way to create a single certificate by hand.
+  - Schedule editing has no separate `schedule.manage` permission; it uses `segment.publish`.
+  - The certificate PDF uses a standard font, so names outside Latin-1 lose those characters (as with tickets).
 - Phase 6:
-  - No "results published" or "evaluation reopened" notifications yet (phase 7).
   - Judging is always anonymous: judges never receive participant or team identity. There is no per-segment switch to reveal it.
   - The judge admin page lists judges from staff role assignments; judges are added on the staff page (there is no separate `POST /admin/judges`). Judge organization isn't stored.
   - Evaluation deadlines can be set through the API, but the assign dialog doesn't offer one yet.
@@ -199,7 +254,6 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
   - `GET /admin/participants` (list) and `PATCH /admin/participants/:id` aren't built: the registrations list already searches and filters participants, and admins don't edit profiles. Per-segment analytics and participant lists (`/admin/segments/:id/analytics|participants`) are also left out; the dashboard and the registrations filter cover them.
   - Assigning a segment can't bypass a closed registration window or full capacity.
 - Phase 4:
-  - In-portal notifications for invitations and reviews are phase 7; only the emails exist.
   - Judges (phase 6) must score the last `submitted` entry in `versions`, as staff views already do.
   - Judge assignment (`assignJudges`) is phase 6. Flags can't be cleared yet; flagging again replaces the reason.
   - The admin participant detail drops a team submission once that person leaves the team.
@@ -208,11 +262,8 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
   - The PDF uses a standard font, so characters outside Latin-1 (for example Bangla names) are dropped from the PDF. The HTML ticket shows them.
   - The scanner's checkpoint picker is the static list in `config/demo.ts`, matched to the seeded slugs. A volunteer who picks a checkpoint they aren't assigned to gets a permission error.
   - There is no admin UI for checkpoints or for manual entitlement corrections yet; the checkpoint API exists.
-  - The live-operations dashboard (`/admin/live/*`) is phase 7.
   - The ticket venue shows "To be announced" until `config/event.ts` has a venue.
-- Live-mode screens for later phases (teams, submissions, notifications, results, certificates and most admin screens) show "isn't connected to the live system yet". Their methods throw `unavailable` from `services/http.ts`, and each phase removes its entries from `LATER`.
 - The admin registrations table fetches every page, because the existing table filters client-side. Move the filters to the API if numbers grow far past ~2,000.
-- The unread-notification badge shows 0 in live mode until phase 7.
 - Profile photos are local previews only. Uploads arrive with storage, and the initials avatar is used meanwhile.
 - UI flows were verified through the API and a production build, not by clicking through a browser. Playwright end-to-end tests are phase 8.
 - `requireJudgeAssignment` and `requireEventScope` arrive with judging (phase 6). Google sign-in and a strict script CSP are still open from phase 1.
