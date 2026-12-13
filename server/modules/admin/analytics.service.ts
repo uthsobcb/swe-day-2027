@@ -1,5 +1,7 @@
 import "server-only";
-import { CheckIn, Checkpoint, Participant, Registration, Segment, SegmentRegistration, Ticket, AuditLog, User } from "@/server/models";
+import { Types } from "mongoose";
+import { CheckIn, Checkpoint, Participant, Payment, Registration, Segment, SegmentRegistration, Ticket, AuditLog, User } from "@/server/models";
+import { notFound } from "@/server/utils/errors";
 import { currentEvent } from "@/server/modules/event/event.service";
 import { EVENT_TIMEZONE } from "@/server/config/constants";
 
@@ -71,9 +73,23 @@ export async function recentAuditLogs(limit: number) {
   const people = await Participant.find({ _id: { $in: rows.filter((r) => r.resourceType === "Participant").map((r) => r.resourceId) } }).select("participantReference").lean();
   const regs = await Registration.find({ _id: { $in: rows.filter((r) => r.resourceType === "Registration").map((r) => r.resourceId) } }).select("registrationReference").lean();
   const tickets = await Ticket.find({ _id: { $in: rows.filter((r) => r.resourceType === "Ticket").map((r) => r.resourceId) } }).select("ticketReference").lean();
-  const refs = new Map([...people.map((p) => [String(p._id), p.participantReference]), ...regs.map((r) => [String(r._id), r.registrationReference]), ...tickets.map((t) => [String(t._id), t.ticketReference])] as [string, string][]);
+  const payments = await Payment.find({ _id: { $in: rows.filter((r) => r.resourceType === "Payment").map((r) => r.resourceId) } }).select("paymentReference").lean();
+  const segs = await Segment.find({ _id: { $in: rows.filter((r) => r.resourceType === "Segment").map((r) => r.resourceId) } }).select("slug").lean();
+  const refs = new Map([
+    ...people.map((p) => [String(p._id), p.participantReference]), ...regs.map((r) => [String(r._id), r.registrationReference]), ...tickets.map((t) => [String(t._id), t.ticketReference]),
+    ...payments.map((p) => [String(p._id), p.paymentReference]), ...segs.map((x) => [String(x._id), x.slug]),
+  ] as [string, string][]);
   return rows.map((r) => ({
     id: String(r._id), at: r.timestamp, actorId: r.actorId ? String(r.actorId) : null, actorName: r.actorId ? names.get(String(r.actorId)) ?? "staff" : "System", actorRole: r.actorRole,
     action: r.action, resourceType: r.resourceType, resourceId: r.resourceId ? String(r.resourceId) : null, resourceRef: r.resourceId ? refs.get(String(r.resourceId)) ?? null : null, reason: r.reason,
   }));
+}
+
+/** One audit record in full, including the (already redacted) before and after states. Read-only. */
+export async function auditLogDetail(id: string) {
+  if (!Types.ObjectId.isValid(id)) throw notFound("Audit record");
+  const r = await AuditLog.findById(id).lean();
+  if (!r) throw notFound("Audit record");
+  const actor = r.actorId ? await User.findById(r.actorId).select("name").lean() : null;
+  return { ...r, id: String(r._id), actorName: actor?.name ?? (r.actorId ? "staff" : "System") };
 }
