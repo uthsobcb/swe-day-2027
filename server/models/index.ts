@@ -17,3 +17,7 @@ export { Ticket } from "./ticket.model";
 export { Checkpoint } from "./checkpoint.model";
 export { CheckIn } from "./check-in.model";
 export { Entitlement } from "./entitlement.model";
+export { Team } from "./team.model";
+export { TeamInvitation } from "./team-invitation.model";
+export { SubmissionForm } from "./submission-form.model";
+export { Submission } from "./submission.model";
