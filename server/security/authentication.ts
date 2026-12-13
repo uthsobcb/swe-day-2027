@@ -1,6 +1,7 @@
 import "server-only";
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
+import Google from "next-auth/providers/google";
 import { z } from "zod";
 import { connectDb } from "@/server/database/connection";
 import { User, normalizeEmail } from "@/server/models/user.model";
@@ -52,10 +53,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
         return { id: String(user._id), name: user.name, email: user.email, sv: user.sessionVersion } as never;
       },
     }),
+    // Existing accounts only, matched on the email Google has verified. New participants register
+    // through the form (it collects their profile). Reads AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET.
+    ...(process.env.AUTH_GOOGLE_ID ? [Google] : []),
   ],
   callbacks: {
+    async signIn({ account, profile }) {
+      if (account?.provider !== "google") return true;
+      if (!profile?.email || profile.email_verified !== true) return "/login?error=google_unverified";
+      await connectDb();
+      const user = await User.findOne({ normalizedEmail: normalizeEmail(profile.email) }).select("accountStatus").lean();
+      if (!user) return "/login?error=google_no_account";
+      if (user.accountStatus === "suspended" || user.accountStatus === "disabled") return "/login?error=google_disabled";
+      return true;
+    },
     // The JWT carries identity + session version only. Roles and status are re-read per request.
-    jwt({ token, user }) {
+    async jwt({ token, user, account, profile }) {
+      if (account?.provider === "google" && profile?.email) {
+        const u = await User.findOne({ normalizedEmail: normalizeEmail(profile.email) }).select("emailVerifiedAt accountStatus sessionVersion").lean();
+        if (!u) return null;
+        // Google proved the address, so it counts as email verification.
+        await User.updateOne({ _id: u._id }, { $set: { lastLoginAt: new Date(), ...(u.emailVerifiedAt ? {} : { emailVerifiedAt: new Date() }), ...(u.accountStatus === "pendingVerification" ? { accountStatus: "active" } : {}) } });
+        token.uid = String(u._id);
+        token.sv = u.sessionVersion;
+        return token;
+      }
       if (user) {
         token.uid = (user as { id: string }).id;
         token.sv = (user as unknown as { sv: number }).sv;

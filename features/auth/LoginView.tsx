@@ -1,7 +1,8 @@
 "use client";
 import { DEMO_MODE } from "@/lib/demo-mode";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LogIn } from "lucide-react";
@@ -12,18 +13,37 @@ import { Avatar, Button, DemoBanner, Field, inputCls } from "@/components/ui/app
 import { toast } from "@/components/ui/toast";
 import type { Role } from "@/types/platform";
 import { AuthHeading } from "./AuthCard";
+import { refreshSession } from "@/services/http";
+
+const GOOGLE_ERRORS: Record<string, string> = {
+  google_no_account: "No account uses that Google email. Register first, or log in with your password.",
+  google_unverified: "Google hasn't verified that email address.",
+  google_disabled: "This account is suspended. Contact the organizers.",
+  AccessDenied: "Google sign-in was cancelled or refused.",
+};
 
 /** Only follow same-origin relative paths after login. */
 const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith("//") ? n : null);
 
 export function LoginView() {
   const router = useRouter();
-  const next = safeNext(useSearchParams().get("next"));
+  const params = useSearchParams();
+  const next = safeNext(params.get("next"));
   const users = useDemoStore((s) => s.db.users);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => GOOGLE_ERRORS[params.get("error") ?? ""] ?? null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [google, setGoogle] = useState(false);
+
+  useEffect(() => {
+    if (DEMO_MODE) return;
+    fetch("/api/auth/providers").then((r) => r.json()).then((p: Record<string, unknown>) => setGoogle(!!p.google), () => {});
+    // Back from Google: load the session and route by role.
+    if (params.get("via") === "google")
+      refreshSession().then((s) => s && (toast(`Signed in as ${s.user.name}`, "success"), router.replace(next ?? roleHome[s.user.role])), () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const finish = (role: Role, name: string) => {
     toast(`Signed in as ${name}`, "success");
@@ -73,6 +93,17 @@ export function LoginView() {
         {error && <p id="login-error" role="alert" className="rounded-xl bg-coral/25 px-3 py-2 text-sm font-semibold text-[#8a1c14]">{error}</p>}
         <Button type="submit" className="w-full" size="lg" loading={busy === "form"} icon={<LogIn className="size-4" />}>Log in</Button>
       </form>
+      {google && (
+        <Button
+          variant="secondary"
+          className="mt-3 w-full"
+          size="lg"
+          loading={busy === "google"}
+          onClick={() => { setBusy("google"); void signIn("google", { redirectTo: `/login?via=google${next ? `&next=${encodeURIComponent(next)}` : ""}` }); }}
+        >
+          Continue with Google
+        </Button>
+      )}
       <p className="mt-4 text-center text-sm text-ink/65">New here? <Link href="/register" className="font-semibold text-blue underline">Create an account</Link></p>
 
       {DEMO_MODE && <section aria-labelledby="demo-accounts" className="mt-10">
