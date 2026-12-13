@@ -104,16 +104,21 @@ export function AppShell({ app, title, groups, mobileNav, allow, search, childre
       </>
     );
   else if (!user)
-    body = (
-      <div className="mx-auto max-w-md py-16 text-center">
-        <p className="mono-label text-blue">Session expired</p>
-        <h1 className="font-display mt-2 text-3xl font-bold">You&apos;re signed out</h1>
-        <p className="mt-2 text-ink/65">Log in again to continue.{DEMO_MODE ? " Your demo data is still here." : ""}</p>
-        <div className="mt-6 flex justify-center gap-2">
-          <Button href={`/login?next=${encodeURIComponent(pathname)}`}>Log in</Button>
-          <Button variant="secondary" href="/">Back to site</Button>
+    // Signed out: no workspace chrome (its nav would only lead back to this screen).
+    return (
+      <main id="app-main" className="grid min-h-svh place-items-center bg-paper px-4">
+        <DemoStoreHydrator />
+        <div className="max-w-md text-center">
+          <Link href="/" aria-label="SWE-DAY 2027 public site" className="mb-8 inline-block"><Logo className="w-16" priority /></Link>
+          <p className="mono-label text-blue">Session expired</p>
+          <h1 className="font-display mt-2 text-3xl font-bold">You&apos;re signed out</h1>
+          <p className="mt-2 text-ink/65">Log in again to continue.{DEMO_MODE ? " Your demo data is still here." : ""}</p>
+          <div className="mt-6 flex justify-center gap-2">
+            <Button href={`/login?next=${encodeURIComponent(pathname)}`}>Log in</Button>
+            <Button variant="secondary" href="/">Back to site</Button>
+          </div>
         </div>
-      </div>
+      </main>
     );
   else if (!allow(user.role)) body = <PermissionDenied action={<Button href={roleHome[user.role]}>Go to my workspace</Button>}>As a {roleLabel[user.role].toLowerCase()}, you can&apos;t open the {title.toLowerCase()}.</PermissionDenied>;
 
