@@ -8,4 +8,5 @@ Object.assign(process.env, {
   AUTH_SECRET: "test-auth-secret-0123456789abcdef0123456789",
   TICKET_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
   CRON_SECRET: "test-cron-secret-0123456789abcdef0123456789",
+  ENABLE_CERTIFICATES: "true",
 });
