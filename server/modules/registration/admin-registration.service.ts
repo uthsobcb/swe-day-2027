@@ -97,19 +97,22 @@ export async function getRegistrationDetail(id: string) {
   if (!Types.ObjectId.isValid(id)) throw notFound("Registration");
   const reg = await Registration.findById(id).select("-__v").lean();
   if (!reg) throw notFound("Registration");
-  const participant = await Participant.findById(reg.participantId).select("-__v").lean();
+  const participant = await Participant.findById(reg.participantId).select("-__v +staffNotes").lean();
   const [user, segments, history, ev] = await Promise.all([
     User.findById(participant?.userId).select("name email emailVerifiedAt accountStatus lastLoginAt createdAt").lean(),
     SegmentRegistration.find({ registrationId: reg._id }).lean(),
-    AuditLog.find({ resourceType: "Registration", resourceId: id }).sort({ timestamp: -1 }).limit(50).lean(),
+    // The registration's own trail plus account, participant and payment actions on this person.
+    AuditLog.find({ $or: [{ resourceType: "Registration", resourceId: id }, { resourceId: { $in: [String(reg.participantId), String(participant?.userId)] } }] }).sort({ timestamp: -1 }).limit(50).lean(),
     currentEvent(),
   ]);
   const segs = await Segment.find({ _id: { $in: segments.map((s) => s.segmentId) } }).select("slug name").lean();
   const bySeg = new Map(segs.map((s) => [String(s._id), s]));
-  const names = await userNames([...reg.statusHistory.map((h) => h.by), ...history.map((h) => h.actorId)]);
+  const { staffNotes = [], ...person } = participant ?? ({} as NonNullable<typeof participant>);
+  const names = await userNames([...reg.statusHistory.map((h) => h.by), ...history.map((h) => h.actorId), ...staffNotes.map((n) => n.by)]);
   return {
     registration: { ...reg, statusHistory: reg.statusHistory.map((h) => ({ ...h, by: h.by ? names.get(String(h.by)) ?? "staff" : "System" })) },
-    participant,
+    participant: participant && person,
+    notes: staffNotes.map((n) => ({ at: n.at, by: names.get(String(n.by)) ?? "staff", text: n.text })).reverse(),
     account: user,
     segments: segments.map((s) => ({ ...s, segment: bySeg.get(String(s.segmentId)) })),
     confirmationBlockers: reg.registrationStatus === "pending" ? await confirmationBlockers(reg._id, ev) : [],
@@ -160,8 +163,17 @@ export async function getParticipantDetailAdmin(participantId: string) {
   if (!Types.ObjectId.isValid(participantId)) throw notFound("Participant");
   const latest = await Registration.findOne({ participantId }).sort({ createdAt: -1 }).select("_id").lean();
   if (latest) return getRegistrationDetail(String(latest._id));
-  const participant = await Participant.findById(participantId).select("-__v").lean();
+  const participant = await Participant.findById(participantId).select("-__v +staffNotes").lean();
   if (!participant) throw notFound("Participant");
-  const account = await User.findById(participant.userId).select("name email emailVerifiedAt accountStatus lastLoginAt createdAt").lean();
-  return { registration: null, participant, account, segments: [], confirmationBlockers: [], history: [] };
+  const { staffNotes, ...person } = participant;
+  const [account, history] = await Promise.all([
+    User.findById(participant.userId).select("name email emailVerifiedAt accountStatus lastLoginAt createdAt").lean(),
+    AuditLog.find({ resourceId: { $in: [participantId, String(participant.userId)] } }).sort({ timestamp: -1 }).limit(50).lean(),
+  ]);
+  const names = await userNames([...history.map((h) => h.actorId), ...staffNotes.map((n) => n.by)]);
+  return {
+    registration: null, participant: person, account, segments: [], confirmationBlockers: [],
+    notes: staffNotes.map((n) => ({ at: n.at, by: names.get(String(n.by)) ?? "staff", text: n.text })).reverse(),
+    history: history.map((h) => ({ ...h, actorName: h.actorId ? names.get(String(h.actorId)) ?? "staff" : "System" })),
+  };
 }
