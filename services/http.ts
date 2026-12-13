@@ -10,7 +10,7 @@ import { signIn, signOut } from "next-auth/react";
 import type {
   AccountStatus, AnswerValue, AuditLog, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
   Role, ScheduleActivity, SegmentAdmin, SegmentRegistration, Submission, SubmissionField, SubmissionForm, SubmissionStatus, TeamInvitation, TeamStatus,
-  Ticket, TicketStatus, User,
+  Ticket, TicketStatus, User, Evaluation, Result, ResultSet, Rubric, RubricCriterion,
 } from "@/types/platform";
 import type { Accent, SegmentCategory, VenueId, ScheduleCategory } from "@/types";
 import type { AdminAnalytics, EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session, SubmissionRow, TeamView } from "./contracts";
@@ -186,6 +186,30 @@ const toStaffUser = (u: BStaff): User => {
     segmentScopes: a?.segments.map((x) => x.slug) ?? [], checkpointScopes: a?.checkpoints.map((x) => x.slug) ?? [],
   };
 };
+
+/* judging */
+type BCriterion = { criterionId: string; name: string; description: string; maximumPoints: number; weight: number; scoringInstructions: string; performanceLevels: { label: string; points: number }[]; feedbackRequired: boolean };
+type BRubric = { id?: string; segment: string; version: number; status: "draft" | "published"; criteria: BCriterion[]; updatedAt?: string };
+const toRubric = (r: BRubric): Rubric => ({
+  id: r.id ?? `${r.segment}-v${r.version}`, segmentSlug: r.segment, version: r.version, status: r.status, updatedAt: r.updatedAt ?? "",
+  criteria: r.criteria.map((c) => ({ id: c.criterionId, name: c.name, description: c.description, maxScore: c.maximumPoints, weight: c.weight, instructions: c.scoringInstructions, levels: c.performanceLevels.map((l) => ({ label: l.label, score: l.points })), requireFeedback: c.feedbackRequired })),
+});
+const fromCriterion = (c: RubricCriterion): BCriterion => ({
+  criterionId: c.id, name: c.name, description: c.description, maximumPoints: c.maxScore, weight: c.weight, scoringInstructions: c.instructions,
+  performanceLevels: c.levels.map((l) => ({ label: l.label, points: l.score })), feedbackRequired: c.requireFeedback,
+});
+type BEvaluation = { id: string; judgeId: string; submissionId: string; rubricVersion: number; scores: { criterionId: string; awardedPoints: number; feedback: string }[]; generalFeedback: string; status: string; updatedAt: string };
+const toEvaluation = (e: BEvaluation): Evaluation => ({
+  id: e.id, judgeId: e.judgeId, submissionId: e.submissionId, rubricVersion: e.rubricVersion, overall: e.generalFeedback, updatedAt: e.updatedAt,
+  scores: Object.fromEntries(e.scores.map((x) => [x.criterionId, x.awardedPoints])), feedback: Object.fromEntries(e.scores.filter((x) => x.feedback).map((x) => [x.criterionId, x.feedback])),
+  status: e.status === "reopened" ? "correction_requested" : (e.status as Evaluation["status"]),
+});
+/** Only scored criteria are sent; feedback rides along with its score. */
+const evalBody = (i: Pick<Evaluation, "submissionId" | "scores" | "feedback" | "overall">) => ({
+  submissionId: i.submissionId, generalFeedback: i.overall ?? "",
+  scores: Object.entries(i.scores).filter(([, v]) => typeof v === "number" && Number.isFinite(v)).map(([criterionId, awardedPoints]) => ({ criterionId, awardedPoints, feedback: i.feedback[criterionId] ?? "" })),
+});
+type BAssignment = { assignmentId: string; deadline: string | null; segment: string; evaluation: BEvaluation | null; submission: { id: string; submissionReference: string; title: string; ownerType: "team" | "individual"; formVersion: number; answers: Record<string, AnswerValue>; status: string; submittedAt: string | null; createdAt: string; updatedAt: string } };
 
 const derivedTicket = (r: BRegistration | null, participantId: string): Ticket => ({
   id: "", participantId, passNo: "", credential: "", status: derivedTicketStatus(r), issuedAt: null, version: 0, revokedCredentials: [], history: [],
@@ -495,7 +519,9 @@ const implemented: Partial<EventService> = {
 
   /* submissions */
   async getSubmissionForm(slug, opts) {
-    const f = await get<BForm | null>(opts?.draft ? `/admin/forms/${encodeURIComponent(slug)}` : `/submissions/forms/${encodeURIComponent(slug)}`);
+    const published = () => get<BForm | null>(`/submissions/forms/${encodeURIComponent(slug)}`);
+    // Judges read the published form to render answers; only form editors may see drafts.
+    const f = opts?.draft ? await get<BForm | null>(`/admin/forms/${encodeURIComponent(slug)}`).catch((e) => (e instanceof ServiceError && e.code === "forbidden" ? published() : Promise.reject(e))) : await published();
     return f && toForm(f);
   },
   async getSubmissionsForParticipant(participantId) {
@@ -593,7 +619,6 @@ const implemented: Partial<EventService> = {
   getNotifications: async () => [],
   getAnnouncementsFor: async () => [],
   getFavorites: async () => [],
-  getParticipantResults: async () => [],
   getCertificates: async () => [],
 
   /* admin: dashboard */
@@ -757,13 +782,91 @@ const implemented: Partial<EventService> = {
   async addStaff({ name, email, roleId, segmentScopes, checkpointScopes = [] }) {
     return toStaffUser(await post<BStaff>("/admin/staff/invite", { name, email, role: roleFromId(roleId), segments: segmentScopes, checkpoints: checkpointScopes }));
   },
+  /* rubrics, judging, results */
+  async getRubric(slug) {
+    const path = encodeURIComponent(slug);
+    // Judges read the published rubric of segments they are assigned in.
+    const r = await get<BRubric | null>(`/admin/rubrics/${path}`).catch((e) => (e instanceof ServiceError && e.code === "forbidden" ? get<BRubric | null>(`/judge/rubrics/${path}`) : Promise.reject(e)));
+    return r && toRubric(r);
+  },
+  async saveRubricDraft(slug, criteria) {
+    return toRubric(await put<BRubric>(`/admin/rubrics/${encodeURIComponent(slug)}`, { criteria: criteria.map(fromCriterion) }));
+  },
+  async publishRubric(slug) {
+    return toRubric(await post<BRubric>(`/admin/rubrics/${encodeURIComponent(slug)}/publish`));
+  },
+  async listJudges() {
+    return (await get<{ userId: string; name: string; segments: string[]; assigned: number; completed: number }[]>("/admin/judges")).map((j) => ({ userId: j.userId, name: j.name, organization: "", segmentSlugs: j.segments, assigned: j.assigned, completed: j.completed }));
+  },
+  async assignJudges(submissionIds, judgeIds) {
+    await post("/admin/judges/assignments", { submissionIds, judgeIds });
+  },
+  async getAssignedSubmissions() {
+    const [rows, segs] = await Promise.all([get<BAssignment[]>("/judge/assignments"), segmentViews()]);
+    return rows.map((a) => ({
+      ...toSubmission({ ...a.submission, teamId: null, participantId: null, versions: [], statusHistory: [], submittedAt: a.submission.submittedAt }, a.segment),
+      segment: segs.get(a.segment) ?? ({ slug: a.segment, name: a.segment, short: a.segment } as SegmentView),
+      evaluation: a.evaluation && toEvaluation(a.evaluation), deadline: a.deadline,
+    }));
+  },
+  async getEvaluation(judgeId, submissionId) {
+    // Staff read every judge's evaluation; a judge falls back to their own queue.
+    const all = await get<BEvaluation[]>(`/admin/evaluations?submissionId=${submissionId}`).catch(async (e) => {
+      if (!(e instanceof ServiceError && (e.code === "forbidden" || e.code === "not_found"))) throw e;
+      return (await get<BAssignment[]>("/judge/assignments")).flatMap((a) => (a.evaluation ? [a.evaluation] : []));
+    });
+    const e = all.find((x) => x.judgeId === judgeId && x.submissionId === submissionId);
+    return e ? toEvaluation(e) : null;
+  },
+  async saveEvaluationDraft(input) {
+    return toEvaluation(await post<BEvaluation>("/judge/evaluations", evalBody(input)));
+  },
+  async submitEvaluation(input) {
+    return toEvaluation(await post<BEvaluation>("/judge/evaluations/submit", evalBody(input)));
+  },
+  async requestEvaluationCorrection(id, reason) {
+    await post(`/admin/evaluations/${id}/reopen`, { reason });
+  },
+  async getResults(slug) {
+    type BRow = { submissionId: string; title: string; ownerName: string; judgeScores: { judgeId: string; judgeName: string; total: number | null }[]; aggregate: number | null; rank: number | null; tied: boolean; award: string | null; complete: boolean };
+    type BSet = { status: ResultSet["status"]; aggregation: ResultSet["aggregation"]; tieRule: ResultSet["tieRule"]; awards: Record<string, string>; adjustments: ResultSet["adjustments"]; feedbackReleased: boolean; approvedAt: string | null; publishedAt: string | null };
+    const [r, rubric] = await Promise.all([get<{ set: BSet; rows: BRow[] }>(`/admin/results/${encodeURIComponent(slug)}`), implemented.getRubric!(slug).catch(() => null)]);
+    return {
+      set: { segmentSlug: slug, status: r.set.status, aggregation: r.set.aggregation, tieRule: r.set.tieRule, awards: r.set.awards, adjustments: r.set.adjustments, feedbackReleased: r.set.feedbackReleased, approvedAt: r.set.approvedAt ?? undefined, publishedAt: r.set.publishedAt ?? undefined },
+      rows: r.rows.map((x): Result => ({ ...x, segmentSlug: slug, award: x.award ?? undefined })),
+      rubric,
+    };
+  },
+  async updateResultSet(slug, p) {
+    await patch(`/admin/results/${encodeURIComponent(slug)}`, p);
+  },
+  async adjustScore(slug, submissionId, delta, reason) {
+    await post(`/admin/results/${encodeURIComponent(slug)}/adjust`, { submissionId, delta, reason });
+  },
+  async setResultStatus(slug, status, reason) {
+    await post(`/admin/results/${encodeURIComponent(slug)}/status`, { status, reason: reason || null });
+  },
+  async getParticipantResults() {
+    type Mine = { segment: string; submissionId: string; published: boolean; result: { aggregateScore: number | null; rank: number | null; tied: boolean; award: string | null; title: string; ownerName: string } | null; feedback: { judge: string; rubricVersion: number; scores: BEvaluation["scores"]; generalFeedback: string }[] };
+    const [mine, subs, segs] = await Promise.all([get<Mine[]>("/results/me"), get<BMySubmission[]>("/submissions"), segmentViews()]);
+    return mine.flatMap((m) => {
+      const row = subs.find((s) => s.submission?.id === m.submissionId);
+      const seg = segs.get(m.segment);
+      if (!row?.submission || !seg) return [];
+      return [{
+        segment: seg, submission: toSubmission(row.submission, m.segment), published: m.published,
+        result: m.result && { submissionId: m.submissionId, segmentSlug: m.segment, title: m.result.title, ownerName: m.result.ownerName, judgeScores: [], aggregate: m.result.aggregateScore, rank: m.result.rank, tied: m.result.tied, award: m.result.award ?? undefined, complete: true },
+        feedback: m.feedback.map((f, i) => toEvaluation({ id: `${m.submissionId}-fb-${i}`, judgeId: f.judge, submissionId: m.submissionId, rubricVersion: f.rubricVersion, scores: f.scores, generalFeedback: f.generalFeedback, status: "submitted", updatedAt: "" })),
+      }];
+    });
+  },
   async flagTeam(id, reason) {
     await post(`/admin/teams/${id}/flag`, { reason });
   },
   async listSubmissionsAdmin() {
     type Row = BSubmission & { segment: string; segmentName: string; ownerName: string };
-    // Judge assignment and evaluations arrive with judging (phase 6).
-    return (await allPages<Row>("/admin/submissions?sort=-updatedAt")).map((r): SubmissionRow => ({ ...toSubmission(r, r.segment), segmentName: r.segmentName, ownerName: r.ownerName, judges: [], evaluated: 0 }));
+    type Judged = Row & { judges: { id: string; name: string }[]; evaluated: number };
+    return (await allPages<Judged>("/admin/submissions?sort=-updatedAt")).map((r): SubmissionRow => ({ ...toSubmission(r, r.segment), segmentName: r.segmentName, ownerName: r.ownerName, judges: r.judges.map(({ id, name }) => ({ id, name })), evaluated: r.evaluated }));
   },
   async setSubmissionStatus(id, status, reason) {
     const api = SUB_STATUS_API[status];
@@ -790,9 +893,8 @@ function actionName(status: RegistrationStatus) {
 const actionPath = (s: RegistrationStatus) => ({ approve: "approve", reject: "reject", requestCorrection: "request-correction", cancel: "cancel" })[actionName(s)]!;
 
 const LATER: Record<string, string> = {
-  assignJudges: "Judging",
   getNotifications: "Notifications", markNotificationsRead: "Notifications", getAnnouncementsFor: "Announcements", getFavorites: "Schedule favourites", toggleFavorite: "Schedule favourites",
-  getParticipantResults: "Results", getCertificates: "Certificates",
+  getCertificates: "Certificates",
 };
 
 /** Every EventService method: implemented ones call the API, the rest fail with an explicit "not connected yet". */

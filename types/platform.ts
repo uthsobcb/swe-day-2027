@@ -260,6 +260,8 @@ export type Result = {
   rank: number | null;
   award?: string;
   complete: boolean;
+  /** Shares its rank with another submission; flagged for review, never broken silently. */
+  tied?: boolean;
 };
 
 /* ───────── Schedule, comms, certificates ───────── */
