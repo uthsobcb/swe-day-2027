@@ -111,8 +111,11 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 - **Access:** `requireTeamMembership` (in `team.service.ts`) admits members, and staff with `team.manage` in that segment. Everyone else gets 404. Leader-only actions (invite, remove, rename, transfer, disband) add a 403 for non-leaders. Transfer is conditional on the leader that was read, so two racing transfers can't both apply.
 - **Freeze:** membership changes stop when the team is `locked`, when the segment's submission deadline has passed, or when the segment is completed. A team with a non-draft submission can't be disbanded. When a registration is cancelled, rejected or expires, its owner leaves every team: a departing leader hands over to the longest-standing member, and an emptied team is disbanded.
 - **Forms:** one per segment. Coordinators with `segment.update` save drafts and publish. Each publish appends an immutable snapshot. Editing a published form starts the next version, while participants keep seeing the last published one. Publishing refuses file fields while `ENABLE_FILE_UPLOADS` is off. Conditions (`showIf`) may only point at earlier fields.
-- **Submissions:** the owner is the participant's team if they have one, otherwise the participant. Segments that require a team refuse individual submissions. Answers are validated server-side against the published fields by `submission.rules.ts`, which checks types, options, URL and repository hosts, lengths and unknown keys. Drafts may leave required fields empty; submitting may not. Consecutive draft saves collapse into one version entry, and each submission appends one. Submit is conditional on `updatedAt`, so a teammate's save in between returns 409 instead of submitting answers nobody reviewed.
+- **Submissions:** the owner is the participant's team if they have one, otherwise the participant. Segments that require a team refuse individual submissions. Answers are validated server-side against the published fields by `submission.rules.ts`, which checks types, options, URL and repository hosts, lengths and unknown keys. Drafts may leave required fields empty; submitting may not. Consecutive draft saves collapse into one version entry, and each submission appends one. Submit is conditional on `updatedAt`, so a teammate's save in between returns 409 instead of submitting answers nobody reviewed. Edits saved after submitting stay a working copy: staff responses carry the last submitted version's answers, and participants see `unsubmittedChanges` until they resubmit.
 - **Review:** staff with `submission.review` move submissions to `underReview`, `changesRequested`, `accepted` or `rejected` along `REVIEW_TRANSITIONS`. Changes requested and rejected need a reason. Internal notes are returned to staff only. `evaluated` belongs to judging (phase 6).
+- **Flags:** staff with `team.manage` flag a team with a reason (`/admin/teams/:id/flag`, audited). Flags are returned to staff only.
+- **Emails:** an invitation queues a `teamInvitation` email to the invitee, and each submit queues a `submissionReceived` receipt to the person who submitted. Both go through the outbox in the same transaction.
+- **Participant detail:** `/admin/teams` and `/admin/submissions` accept `participantId`, so the admin participant page lists that person's teams and submissions within the viewer's segment scope.
 
 ## Running locally
 
@@ -149,14 +152,15 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
 - Team API: my teams and invitations, create, view, rename, invite, respond, preview and join by code, leave, remove member, transfer leadership, disband. Admin team list and status.
 - Submission API: my submissions, published form, save draft, view, submit. Admin forms (draft, publish), submission list, review status, internal notes.
 - Frontend: the Teams, Submissions and Rule acknowledgement methods in `services/http.ts` are live. The participant segment workspace shows the real team and submission. Admin form builder, team and submission tables use the API.
-- Tests: `tests/unit/submission-rules.test.ts`, `tests/integration/teams.test.ts`, `tests/integration/submissions.test.ts`.
+- Tests: `tests/unit/submission-rules.test.ts`, `tests/integration/teams.test.ts`, `tests/integration/submissions.test.ts`, and `tests/integration/routes.test.ts`, which drives route handlers over `Request` with the session stubbed (CSRF, 401/403/404, body limits, envelopes).
 
 **Known gaps:**
 - Phase 4:
-  - No emails for team invitations or submission receipts yet. Invitees see invitations in the portal. Notifications are phase 7.
-  - Saving a draft after submitting changes the working answers but keeps the status `submitted`. The last `submitted` entry in `versions` is the reviewed copy, and judging (phase 6) must read that entry.
-  - Team flags (`flagTeam`) and judge assignment (`assignJudges`) are still unconnected. The admin participant detail lists no teams or submissions yet.
-  - The route handlers are thin and covered by type checks and the build. The service tests cover the rules, not HTTP.
+  - In-portal notifications for invitations and reviews are phase 7; only the emails exist.
+  - Judges (phase 6) must score the last `submitted` entry in `versions`, as staff views already do.
+  - Judge assignment (`assignJudges`) is phase 6. Flags can't be cleared yet; flagging again replaces the reason.
+  - The admin participant detail drops a team submission once that person leaves the team.
+  - Route tests cover a representative set of handlers, not every route.
 - Phase 3:
   - The PDF uses a standard font, so characters outside Latin-1 (for example Bangla names) are dropped from the PDF. The HTML ticket shows them.
   - The scanner's checkpoint picker is the static list in `config/demo.ts`, matched to the seeded slugs. A volunteer who picks a checkpoint they aren't assigned to gets a permission error.
