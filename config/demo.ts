@@ -13,7 +13,7 @@ export const PLANNED_CAPACITY = 1600;
 
 /** Fixed "now" for seeded data so the demo database is deterministic. */
 export const SEED_NOW = "2026-12-10T12:00:00+06:00";
-export const EVENT_DAY = "2027-01-28";
+export const EVENT_DAY = "2027-01-27";
 
 /** Demo email verification code shown on screen. Not a real verification. */
 export const DEMO_VERIFICATION_CODE = "270128";

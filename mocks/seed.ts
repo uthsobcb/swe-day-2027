@@ -34,7 +34,7 @@ const pad = (n: number, w = 4) => String(n).padStart(w, "0");
 const PEOPLE = 240;
 const BASE = new Date(SEED_NOW).getTime();
 const daysAgo = (d: number, rnd = 0) => new Date(BASE - d * 86400000 - rnd * 3600000).toISOString();
-const eventTime = (hhmm: string) => `2027-01-28T${hhmm}:00+06:00`;
+const eventTime = (hhmm: string) => `2027-01-27T${hhmm}:00+06:00`;
 
 export function createSeed(): DemoDB {
   const r = mulberry32(20270128);
@@ -159,7 +159,7 @@ export function createSeed(): DemoDB {
     submissions: ["ai-hackathon", "research-poster", "project-showcase", "bug-hunting", "cultural-performance"].includes(s.slug) ? "open" : "not_open",
     capacity: null,
     registrationDeadline: null,
-    submissionDeadline: ["ai-hackathon", "research-poster", "project-showcase"].includes(s.slug) ? "2027-01-28T15:30:00+06:00" : null,
+    submissionDeadline: ["ai-hackathon", "research-poster", "project-showcase"].includes(s.slug) ? "2027-01-27T15:30:00+06:00" : null,
     coordinatorIds: users.filter((u) => u.role === "coordinator" && u.segmentScopes.includes(s.slug)).map((u) => u.id),
     judgeIds: users.filter((u) => u.role === "judge" && u.segmentScopes.includes(s.slug)).map((u) => u.id),
     venueIds: [...new Set(schedule.filter((e) => e.segments?.includes(s.slug)).flatMap((e) => e.venues))],
@@ -341,7 +341,7 @@ export function createSeed(): DemoDB {
 
   /* ── Announcements & notifications ── */
   const announcements: Announcement[] = [
-    { id: "ann-1", title: "Welcome to SWE-DAY 2027 — 28 January", message: "SWE-DAY 2027 takes place on Thursday, 28 January 2027. Keep your e-ticket handy; it's your entry pass on the day.", priority: "important", audience: "all", attachments: [], status: "published", pinned: true, publishAt: daysAgo(6), expiresAt: null, createdAt: daysAgo(6), authorId: "u-admin-1" },
+    { id: "ann-1", title: "Welcome to SWE-DAY 2027 — 27 January", message: "SWE-DAY 2027 takes place on Wednesday, 27 January 2027. Keep your e-ticket handy; it's your entry pass on the day.", priority: "important", audience: "all", attachments: [], status: "published", pinned: true, publishAt: daysAgo(6), expiresAt: null, createdAt: daysAgo(6), authorId: "u-admin-1" },
     { id: "ann-2", title: "Hackathon rules are being finalised", message: "The AI Hackathon rulebook and judging criteria will be published here. Form your teams now.", priority: "normal", audience: "segment", segmentSlug: "ai-hackathon", attachments: [], status: "published", pinned: false, publishAt: daysAgo(3), expiresAt: null, createdAt: daysAgo(3), authorId: "u-coord-1" },
     { id: "ann-3", title: "Research poster format", message: "Poster size and printing guidelines will be announced. You can upload a draft poster now.", priority: "normal", audience: "segment", segmentSlug: "research-poster", attachments: [], status: "published", pinned: false, publishAt: daysAgo(2), expiresAt: null, createdAt: daysAgo(2), authorId: "u-coord-2" },
     { id: "ann-4", title: "Schedule is tentative", message: "The published schedule is preliminary and may change. Check the portal for updates.", priority: "normal", audience: "all", attachments: [], status: "published", pinned: false, publishAt: daysAgo(1), expiresAt: null, createdAt: daysAgo(1), authorId: "u-admin-1" },

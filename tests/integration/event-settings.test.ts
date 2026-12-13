@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { AuditLog } from "@/server/models";
+import { AuditLog, ScheduleActivity } from "@/server/models";
 import { eventSettingsAdmin, eventSettingsSchema, updateEventSettings } from "@/server/modules/event/event-settings.service";
 import { registrationStatus } from "@/server/modules/public/public.service";
 import { buildGrants } from "@/server/security/authorization";
@@ -34,5 +34,14 @@ describe("event settings", () => {
     await expect(updateEventSettings(actor(["superAdmin"]), { maximumParticipants: 3 }, "r")).rejects.toMatchObject({ status: 409 });
     await updateEventSettings(actor(["superAdmin"]), { registrationClosesAt: "2027-01-01T00:00:00Z" }, "r");
     await expect(updateEventSettings(actor(["superAdmin"]), { registrationOpensAt: "2027-02-01T00:00:00Z" }, "r")).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("moving the event date moves every schedule activity with it", async () => {
+    const ev = await (await import("@/server/models")).EventSettings.findOne().lean();
+    await ScheduleActivity.create({ eventId: ev!._id, key: "opening", title: "Opening", localStartTime: "09:30", localEndTime: "10:00", category: "ceremony", publicationStatus: "published" });
+    await updateEventSettings(actor(["superAdmin"]), { eventDate: "2027-01-27T08:00:00+06:00" }, "r");
+    const a = await ScheduleActivity.findOne({ key: "opening" }).lean();
+    expect(a!.startsAt!.toISOString()).toBe("2027-01-27T03:30:00.000Z"); // 09:30 Dhaka
+    expect(a!.endsAt!.toISOString()).toBe("2027-01-27T04:00:00.000Z");
   });
 });

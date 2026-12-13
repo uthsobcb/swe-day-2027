@@ -6,7 +6,8 @@ import { audit } from "@/server/modules/audit/audit.service";
 import type { Actor } from "@/server/security/authentication";
 import { requirePermission } from "@/server/security/authorization";
 import { conflict } from "@/server/utils/errors";
-import { currentEvent, type EventDoc } from "./event.service";
+import { ScheduleActivity } from "@/server/models/schedule.model";
+import { atEventTime, currentEvent, type EventDoc } from "./event.service";
 
 const when = z.iso.datetime({ offset: true }).nullable();
 export const eventSettingsSchema = z
@@ -54,6 +55,13 @@ export async function updateEventSettings(actorOrNull: Actor | null, patch: Even
     if (contactEmail !== undefined) set["contactInformation.email"] = contactEmail;
     if (contactPhone !== undefined) set["contactInformation.phone"] = contactPhone || null;
     await EventSettings.updateOne({ _id: ev._id }, { $set: set }, { session });
+    if (patch.eventDate !== undefined) {
+      // Schedule times are wall-clock on the event day; move every activity to the new day.
+      const acts = await ScheduleActivity.find({ eventId: ev._id }).select("localStartTime localEndTime").session(session).lean();
+      const date = patch.eventDate ? new Date(patch.eventDate) : null;
+      if (acts.length)
+        await ScheduleActivity.bulkWrite(acts.map((a) => ({ updateOne: { filter: { _id: a._id }, update: { $set: { startsAt: date && atEventTime(date, a.localStartTime), endsAt: date && atEventTime(date, a.localEndTime) } } } })), { session });
+    }
     const after = view((await currentEvent(session))!);
     await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: "event.settings", resourceType: "EventSettings", resourceId: String(ev._id), previousState: before, newState: after, requestId }, session);
     return after;

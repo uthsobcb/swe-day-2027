@@ -16,14 +16,12 @@ import { defaultWorkflow } from "@/config/workflows";
 import { CURRENT_EVENT_SLUG } from "@/server/config/constants";
 import { connectDb } from "@/server/database/connection";
 import { Checkpoint, EventSettings, ScheduleActivity, Segment, Venue } from "@/server/models";
+import { atEventTime } from "@/server/modules/event/event.service";
 
 const participation = { Individual: "individual", Team: "team", "Individual or Team": "both" } as const;
 
 /** "HH:MM" on the event's local date (+06:00) → UTC Date. */
-const atLocal = (date: Date, hhmm: string) => {
-  const day = new Date(date.getTime() + 6 * 3_600_000).toISOString().slice(0, 10);
-  return new Date(`${day}T${hhmm}:00+06:00`);
-};
+const atLocal = atEventTime;
 
 async function main() {
   const { values } = parseArgs({ options: { dev: { type: "boolean", default: false } } });

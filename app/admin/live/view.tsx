@@ -8,7 +8,8 @@ import { useServiceQuery, useSession } from "@/hooks/use-service";
 import { Button, ErrorState, PermissionDenied, Skeleton } from "@/components/ui/app-kit";
 import { checkpoints, EVENT_DAY } from "@/config/demo";
 import { venueName } from "@/config/schedule";
-import { cn } from "@/lib/accent";
+import { cn, fmtEventDate } from "@/lib/accent";
+import { event } from "@/config/event";
 import { fmtTimeOnly, timeAgo, toMinutes } from "@/lib/platform-utils";
 
 const dhakaDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
@@ -99,7 +100,7 @@ export function LiveView() {
             </section>
 
             <section className="rounded-3xl border border-paper/15 bg-paper/5 p-5" aria-labelledby="sched-h">
-              <h2 id="sched-h" className="font-display text-lg font-bold">{eventDay ? "Happening now" : "Event day: 28 Jan 2027"}</h2>
+              <h2 id="sched-h" className="font-display text-lg font-bold">{eventDay ? "Happening now" : `Event day: ${event.date ? fmtEventDate(event.date, { day: "numeric", month: "short", year: "numeric" }) : "to be announced"}`}</h2>
               {eventDay && (current.length ? (
                 <ul className="mt-3 space-y-2">{current.map((i) => <li key={i.id} className="rounded-2xl bg-lime px-4 py-3 text-ink"><p className="font-bold">{i.title}</p><p className="text-xs">{i.start}–{i.end} · {i.venues.map(venueName).join(", ")}</p></li>)}</ul>
               ) : <p className="mt-3 text-sm text-paper/60">Nothing scheduled right now.</p>)}

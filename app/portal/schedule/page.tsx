@@ -7,7 +7,8 @@ import { api } from "@/services";
 import { useAction, useServiceQuery, useSession } from "@/hooks/use-service";
 import { Async, EmptyState, Notice, PageHeader, Tabs } from "@/components/ui/app-kit";
 import { fmtTime, scheduleCategories, unscheduledNote, venueName } from "@/config/schedule";
-import { accentStyle, cn } from "@/lib/accent";
+import { accentStyle, cn, fmtEventDate } from "@/lib/accent";
+import { event } from "@/config/event";
 import { timeConflicts, toMinutes } from "@/lib/platform-utils";
 
 type ViewId = "mine" | "all";
@@ -25,7 +26,7 @@ export default function SchedulePage() {
 
   return (
     <>
-      <PageHeader eyebrow="Schedule" title="Your day, 28 January" description="Star activities to build your personal timeline. We'll flag overlaps; you decide what to attend." />
+      <PageHeader eyebrow="Schedule" title={`Your day, ${event.date ? fmtEventDate(event.date, { day: "numeric", month: "long" }) : "event day"}`} description="Star activities to build your personal timeline. We'll flag overlaps; you decide what to attend." />
       <Notice tone="warning" title="Tentative schedule" className="mb-5">Times and venues are preliminary and may change. Changes will be announced in your notifications.</Notice>
       <Async q={data}>
         {({ acts, favs, mySlugs }) => {

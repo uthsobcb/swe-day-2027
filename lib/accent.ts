@@ -29,6 +29,6 @@ export const accentStyle = (a: Accent) => ({ background: accentHex[a], color: ac
 
 export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-/** "28 January 2027" in Asia/Dhaka, regardless of the visitor's timezone. */
+/** "27 January 2027" in Asia/Dhaka, regardless of the visitor's timezone. */
 export const fmtEventDate = (iso: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" }) =>
   new Intl.DateTimeFormat("en-GB", { ...opts, timeZone: "Asia/Dhaka" }).format(new Date(iso));

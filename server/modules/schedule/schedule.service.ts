@@ -12,7 +12,7 @@ import { conflict, invalid, notFound } from "@/server/utils/errors";
 import { ScheduleActivity } from "@/server/models/schedule.model";
 import { Segment } from "@/server/models/segment.model";
 import { Venue } from "@/server/models/venue.model";
-import { currentEvent } from "@/server/modules/event/event.service";
+import { currentEvent, atEventTime } from "@/server/modules/event/event.service";
 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
@@ -107,7 +107,11 @@ export async function saveActivity(actorOrNull: Actor | null, key: string, input
   ]);
   if (segs.length !== new Set(input.segments).size) throw invalid("Unknown segment.", [{ path: "segments", message: "unknown" }]);
   if (venues.length !== new Set(input.venues).size) throw invalid("Unknown venue.", [{ path: "venues", message: "unknown" }]);
-  const fields = { title: input.title, description: input.description, localStartTime: input.localStartTime, localEndTime: input.localEndTime, category: input.category, segmentIds: segs.map((s) => s._id), venueIds: venues.map((v) => v._id) };
+  const fields = {
+    title: input.title, description: input.description, localStartTime: input.localStartTime, localEndTime: input.localEndTime, category: input.category, segmentIds: segs.map((s) => s._id), venueIds: venues.map((v) => v._id),
+    startsAt: ev.eventDate ? atEventTime(ev.eventDate, input.localStartTime) : null,
+    endsAt: ev.eventDate ? atEventTime(ev.eventDate, input.localEndTime) : null,
+  };
   return withTransaction(async (session) => {
     const before = await ScheduleActivity.findOne({ eventId: ev._id, key }).session(session).lean();
     if (before?.publicationStatus === "archived") throw conflict("That activity was deleted. Use a new one.");

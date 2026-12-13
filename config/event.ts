@@ -25,8 +25,8 @@ export const event: EventConfig = {
       "Your Ideas. Your Stage. Your Festival.",
     ],
   },
-  // 28 January 2027. 08:00 = start of registration in the tentative schedule (Asia/Dhaka, +06:00).
-  date: "2027-01-28T08:00:00+06:00",
+  // 27 January 2027 (moved from the 28th by the organizers, 14 Dec 2026). 08:00 = start of registration in the tentative schedule (Asia/Dhaka, +06:00).
+  date: "2027-01-27T08:00:00+06:00",
   timezone: "Asia/Dhaka",
   venue: null,
   plannedAttendance: { students: 1500, faculty: 100, total: 1600 },

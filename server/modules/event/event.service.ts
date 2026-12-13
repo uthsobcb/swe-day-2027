@@ -36,3 +36,12 @@ export function feeFor(ev: EventDoc, category: string): { amountMinorUnits: numb
   const amount = Number.isInteger(by[category]) && by[category] > 0 ? by[category] : 0;
   return { amountMinorUnits: amount, rule: amount ? `category:${category}` : "free" };
 }
+
+/**
+ * The event day's wall-clock "HH:MM" in Asia/Dhaka as an absolute time.
+ * ponytail: Asia/Dhaka has no DST, so a fixed +06:00 is exact; use Intl if the timezone ever changes.
+ */
+export function atEventTime(eventDate: Date, hhmm: string) {
+  const day = new Date(eventDate.getTime() + 6 * 3_600_000).toISOString().slice(0, 10);
+  return new Date(`${day}T${hhmm}:00+06:00`);
+}
