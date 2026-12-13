@@ -10,6 +10,7 @@ import { DataTable, col } from "@/components/tables/DataTable";
 import { Logo } from "@/components/ui/primitives";
 import { Gate } from "@/features/admin-competition/shared";
 import { fmtDate } from "@/lib/platform-utils";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 type Row = Certificate & { name: string };
 const h = col<Row>();
@@ -41,8 +42,8 @@ function Certificates() {
       <>
         <ConfirmButton size="xs" variant="success" icon={<CheckCircle2 className="size-3.5" />} confirm={{ title: `Approve ${rows.length} certificate(s)?`, requireReason: true, confirmLabel: "Approve" }} onConfirm={async (reason) => { if (await run("ap", async () => { await api.setCertificateStatus(ids, "approved", reason); return true; }, "Approved")) clear(); }}>Approve</ConfirmButton>
         <ConfirmButton size="xs" icon={<Send className="size-3.5" />} disabled={notApproved > 0} title={notApproved ? "Only approved certificates can be issued" : undefined}
-          confirm={{ title: `Issue ${rows.length} certificate(s)?`, description: "Participants are notified and can view them in the portal. In this demo no real certificate is produced — each carries a SAMPLE watermark.", requireReason: true, confirmLabel: "Issue" }}
-          onConfirm={async (reason) => { if (await run("is", async () => { await api.setCertificateStatus(ids, "issued", reason); return true; }, "Issued (demo)")) clear(); }}>Issue</ConfirmButton>
+          confirm={{ title: `Issue ${rows.length} certificate(s)?`, description: DEMO_MODE ? "Participants are notified and can view them in the portal. In this demo no real certificate is produced — each carries a SAMPLE watermark." : "Participants are notified by email and in the portal, and can download a PDF with a verification link. Revoking later makes verification fail.", requireReason: true, confirmLabel: "Issue" }}
+          onConfirm={async (reason) => { if (await run("is", async () => { await api.setCertificateStatus(ids, "issued", reason); return true; }, DEMO_MODE ? "Issued (demo)" : "Issued")) clear(); }}>Issue</ConfirmButton>
         <ConfirmButton size="xs" variant="danger" icon={<Ban className="size-3.5" />} confirm={{ title: `Revoke ${rows.length} certificate(s)?`, tone: "danger", requireReason: true, confirmLabel: "Revoke" }} onConfirm={async (reason) => { if (await run("rv", async () => { await api.setCertificateStatus(ids, "revoked", reason); return true; }, "Revoked")) clear(); }}>Revoke</ConfirmButton>
       </>
     );

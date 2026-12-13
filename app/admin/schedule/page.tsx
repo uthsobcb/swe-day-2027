@@ -11,6 +11,7 @@ import { Gate } from "@/features/admin-competition/shared";
 import { scheduleCategories, venues } from "@/config/schedule";
 import { toMinutes, venueConflicts } from "@/lib/platform-utils";
 import { accentFg, accentHex, cn } from "@/lib/accent";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 export default function SchedulePage() {
   return <Gate perm="segments.manage"><ScheduleAdmin /></Gate>;
@@ -170,7 +171,7 @@ function ActivityModal({ a: initial, segs, all, onClose }: { a: ScheduleActivity
         <Button loading={pending === "save"} onClick={async () => {
           setTouched(true);
           if (!a.title.trim() || timeErr) return;
-          if (await run("save", async () => { await api.saveActivity({ ...a, published: false }); return true; }, "Saved to draft — publish to notify participants")) onClose();
+          if (await run("save", async () => { await api.saveActivity({ ...a, published: false }); return true; }, DEMO_MODE || !a.published ? "Saved to draft — publish to notify participants" : "Saved. This activity is already published, so the change is live.")) onClose();
         }}>Save</Button>
       </>}
     >

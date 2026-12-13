@@ -10,7 +10,7 @@ import { signIn, signOut } from "next-auth/react";
 import type {
   AccountStatus, AnswerValue, AuditLog, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
   Role, ScheduleActivity, SegmentAdmin, SegmentRegistration, Submission, SubmissionField, SubmissionForm, SubmissionStatus, TeamInvitation, TeamStatus,
-  Ticket, TicketStatus, User, Evaluation, Result, ResultSet, Rubric, RubricCriterion,
+  Ticket, TicketStatus, User, Evaluation, Result, ResultSet, Rubric, RubricCriterion, Announcement, AppNotification, Certificate, NotificationKind,
 } from "@/types/platform";
 import type { Accent, SegmentCategory, VenueId, ScheduleCategory } from "@/types";
 import type { AdminAnalytics, EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session, SubmissionRow, TeamView } from "./contracts";
@@ -186,6 +186,17 @@ const toStaffUser = (u: BStaff): User => {
     segmentScopes: a?.segments.map((x) => x.slug) ?? [], checkpointScopes: a?.checkpoints.map((x) => x.slug) ?? [],
   };
 };
+
+/* comms & certificates */
+type BAnnouncement = { id: string; title: string; message: string; priority: Announcement["priority"]; audience: Announcement["audience"]; segment: string | null; pinned: boolean; status: Announcement["status"]; scheduledAt: string | null; publishedAt: string | null; expiresAt: string | null; createdAt: string; createdBy?: string };
+const toAnnouncement = (a: BAnnouncement): Announcement => ({
+  id: a.id, title: a.title, message: a.message, priority: a.priority, audience: a.audience, segmentSlug: a.segment ?? undefined, attachments: [], status: a.status, pinned: a.pinned,
+  publishAt: a.scheduledAt ?? a.publishedAt, expiresAt: a.expiresAt, createdAt: a.createdAt, authorId: a.createdBy ?? "",
+});
+type BCertificate = { id: string; reference: string; participantId: string; type: Certificate["category"]; segment: string | null; title: string; status: Certificate["status"]; issuedAt: string | null };
+const toCertificate = (c: BCertificate, participantId: string): Certificate => ({
+  id: c.id, ref: c.reference, participantId, category: c.type, segmentSlug: c.segment ?? undefined, title: c.title, status: c.status, issuedAt: c.issuedAt ?? undefined,
+});
 
 /* judging */
 type BCriterion = { criterionId: string; name: string; description: string; maximumPoints: number; weight: number; scoringInstructions: string; performanceLevels: { label: string; points: number }[]; feedbackRequired: boolean };
@@ -446,8 +457,34 @@ const implemented: Partial<EventService> = {
       throw e;
     }
   },
-  async getSchedule() {
-    return (await get<BSchedule[]>("/public/schedule")).map(toActivity);
+  async getSchedule(opts) {
+    if (!opts?.includeUnpublished) return (await get<BSchedule[]>("/public/schedule")).map(toActivity);
+    return (await get<(BSchedule & { status: string })[]>("/admin/schedule")).map((a) => ({ ...toActivity(a), published: a.status === "published" }));
+  },
+
+  /* notifications, announcements, favourites, certificates */
+  async getNotifications() {
+    type N = { id: string; type: string; title: string; message: string; priority: AppNotification["priority"]; actionUrl: string | null; read: boolean; createdAt: string };
+    const KIND: Record<string, NotificationKind> = { registration: "segment", payment: "payment", ticket: "segment", team_invite: "team_invite", team: "team_invite", submission: "submission", schedule: "schedule", results: "results", certificate: "certificate", announcement: "announcement", evaluation: "submission" };
+    const userId = useSessionStore.getState().session?.user.id ?? "";
+    return (await get<{ items: N[] }>("/notifications?limit=100")).items.map((n): AppNotification => ({
+      id: n.id, userId, kind: KIND[n.type] ?? "announcement", title: n.title, body: n.message, href: n.actionUrl ?? undefined, priority: n.priority, read: n.read, at: n.createdAt,
+    }));
+  },
+  async markNotificationsRead(ids) {
+    await post("/notifications/read-all", { ids });
+  },
+  async getAnnouncementsFor() {
+    return (await get<BAnnouncement[]>("/announcements")).map(toAnnouncement);
+  },
+  async getFavorites() {
+    return get<string[]>("/participants/me/favorites");
+  },
+  async toggleFavorite(_userId, activityId) {
+    return post<string[]>(`/participants/me/favorites/${encodeURIComponent(activityId)}`);
+  },
+  async getCertificates(participantId) {
+    return (await get<BCertificate[]>("/certificates/me")).map((c) => toCertificate(c, participantId));
   },
   async getParticipantSegments(participantId) {
     // Check-in staff see the approved segments returned by the last verification, not the participant API.
@@ -616,10 +653,6 @@ const implemented: Partial<EventService> = {
    * so the honest answer is "none": screens show their normal empty state instead of an error.
    * Their write methods still reject with `unavailable`.
    */
-  getNotifications: async () => [],
-  getAnnouncementsFor: async () => [],
-  getFavorites: async () => [],
-  getCertificates: async () => [],
 
   /* admin: dashboard */
   async getAdminAnalytics() {
@@ -782,6 +815,47 @@ const implemented: Partial<EventService> = {
   async addStaff({ name, email, roleId, segmentScopes, checkpointScopes = [] }) {
     return toStaffUser(await post<BStaff>("/admin/staff/invite", { name, email, role: roleFromId(roleId), segments: segmentScopes, checkpoints: checkpointScopes }));
   },
+  /* announcements, schedule, certificates (admin) */
+  async listAnnouncements() {
+    return (await get<BAnnouncement[]>("/admin/announcements")).map(toAnnouncement);
+  },
+  async saveAnnouncement(a) {
+    const body = { title: a.title, message: a.message, priority: a.priority ?? "normal", audience: a.audience, segment: a.audience === "all" || a.audience === "volunteers" || a.audience === "staff" ? null : a.segmentSlug ?? null, pinned: !!a.pinned, expiresAt: a.expiresAt ?? null };
+    const saved = a.id ? await patch<BAnnouncement>(`/admin/announcements/${a.id}`, body) : await post<BAnnouncement>("/admin/announcements", body);
+    if (a.status === "published") await post(`/admin/announcements/${saved.id}/publish`, {});
+    else if (a.status === "scheduled") await post(`/admin/announcements/${saved.id}/schedule`, { at: a.publishAt });
+    else if (a.status === "draft" && saved.status === "scheduled") await post(`/admin/announcements/${saved.id}/unschedule`, {});
+    return toAnnouncement(await get<BAnnouncement>(`/admin/announcements/${saved.id}`));
+  },
+  async setAnnouncementStatus(id, status) {
+    const action = { published: "publish", archived: "archive", draft: "unschedule", scheduled: null }[status];
+    if (!action) throw new ServiceError("validation", "Open the announcement and set a publish time to schedule it.");
+    await post(`/admin/announcements/${id}/${action}`, {});
+  },
+  async audienceCount(audience, segmentSlug) {
+    const q = new URLSearchParams({ audience, ...(segmentSlug ? { segment: segmentSlug } : {}) });
+    return (await get<{ count: number }>(`/admin/announcements/audience-count?${q}`)).count;
+  },
+  async saveActivity(a) {
+    await put(`/admin/schedule/${encodeURIComponent(a.id)}`, { title: a.title, description: a.description ?? "", localStartTime: a.start, localEndTime: a.end, category: a.category, venues: a.venues, segments: a.segments ?? [] });
+  },
+  async deleteActivity(id) {
+    await del(`/admin/schedule/${encodeURIComponent(id)}`);
+  },
+  async setScheduleStatus(status) {
+    await post("/admin/schedule/status", { status });
+  },
+  async listCertificatesAdmin() {
+    return (await get<(BCertificate & { name: string })[]>("/admin/certificates")).map((c) => ({ ...toCertificate(c, c.participantId), name: c.name }));
+  },
+  async generateEligibleCertificates(category, segmentSlug) {
+    return (await post<{ created: number }>("/admin/certificates/generate", { type: category, segment: segmentSlug ?? null })).created;
+  },
+  async setCertificateStatus(ids, status, reason) {
+    if (status === "eligible") throw new ServiceError("validation", "Certificates can't go back to eligible. Revoke and generate again.");
+    await post("/admin/certificates/status", { ids, status, reason: reason || null });
+  },
+
   /* rubrics, judging, results */
   async getRubric(slug) {
     const path = encodeURIComponent(slug);
@@ -892,10 +966,7 @@ function actionName(status: RegistrationStatus) {
 }
 const actionPath = (s: RegistrationStatus) => ({ approve: "approve", reject: "reject", requestCorrection: "request-correction", cancel: "cancel" })[actionName(s)]!;
 
-const LATER: Record<string, string> = {
-  getNotifications: "Notifications", markNotificationsRead: "Notifications", getAnnouncementsFor: "Announcements", getFavorites: "Schedule favourites", toggleFavorite: "Schedule favourites",
-  getCertificates: "Certificates",
-};
+const LATER: Record<string, string> = {};
 
 /** Every EventService method: implemented ones call the API, the rest fail with an explicit "not connected yet". */
 export const httpService = new Proxy(implemented, {

@@ -29,6 +29,20 @@ type Props = {
   children: ReactNode;
 };
 
+/** Live unread count: polled every 60 s and on navigation (the spec's polling, no websockets). */
+function useUnreadCount(on: boolean, pathname: string) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const load = () => fetch("/api/v1/notifications/unread-count", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j) => live && j && setN(j.data?.count ?? j.count ?? 0)).catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { live = false; clearInterval(t); };
+  }, [on, pathname]);
+  return n;
+}
+
 const crumbLabel = (seg: string) =>
   /^[a-z]+-\d+$|^p-\d+|^sub-|^team-|^reg-/.test(seg) ? "Detail" : labelFor(seg.replace(/-/g, "_")).replace(/\b(Ai|Ctf|Qr|Swe)\b/g, (w) => w.toUpperCase());
 
@@ -38,9 +52,9 @@ export function AppShell({ app, title, groups, mobileNav, allow, search, childre
   const { hydrated, user, permissions } = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  // ponytail: live unread count arrives with the notifications API (phase 7).
   const demoUnread = useDemoStore((s) => (user ? s.db.notifications.filter((n) => n.userId === user.id && !n.read).length : 0));
-  const notifications = DEMO_MODE ? demoUnread : 0;
+  const liveUnread = useUnreadCount(!DEMO_MODE && !!user, pathname);
+  const notifications = DEMO_MODE ? demoUnread : liveUnread;
 
   useEffect(() => setDrawer(false), [pathname]);
 

@@ -9,6 +9,7 @@ import { Async, Button, Card, ConfirmButton, DemoBanner, EmptyState, Field, Moda
 import { Gate, fromLocalInput, toLocalInput } from "@/features/admin-competition/shared";
 import { fmtDateTime } from "@/lib/platform-utils";
 import { cn } from "@/lib/accent";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 const audiences: { id: Audience; label: string }[] = [
   { id: "all", label: "All participants" },
@@ -60,7 +61,7 @@ function Announcements() {
                           <div className="flex flex-wrap gap-1.5">
                             {a.status !== "archived" && <Button size="xs" variant="secondary" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(a)}>Edit</Button>}
                             {(a.status === "draft" || a.status === "scheduled") && (
-                              <ConfirmButton size="xs" icon={<Send className="size-3.5" />} confirm={{ title: `Publish “${a.title}” now?`, description: "Recipients get an in-app notification immediately (simulated — no email is sent)." , confirmLabel: "Publish now" }} onConfirm={() => run("pub", () => api.setAnnouncementStatus(a.id, "published"), "Published")}>Publish now</ConfirmButton>
+                              <ConfirmButton size="xs" icon={<Send className="size-3.5" />} confirm={{ title: `Publish “${a.title}” now?`, description: DEMO_MODE ? "Recipients get an in-app notification immediately (simulated — no email is sent)." : "Recipients get an in-app notification immediately. No email is sent.", confirmLabel: "Publish now" }} onConfirm={() => run("pub", () => api.setAnnouncementStatus(a.id, "published"), "Published")}>Publish now</ConfirmButton>
                             )}
                             {a.status !== "archived" && (
                               <ConfirmButton size="xs" variant="ghost" icon={<Archive className="size-3.5" />} confirm={{ title: `Archive “${a.title}”?`, description: "It disappears from participant feeds.", confirmLabel: "Archive", tone: "danger" }} onConfirm={() => run("arc", () => api.setAnnouncementStatus(a.id, "archived"), "Archived")}>Archive</ConfirmButton>

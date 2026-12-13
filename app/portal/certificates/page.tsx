@@ -10,6 +10,7 @@ import { Logo } from "@/components/ui/primitives";
 import { event } from "@/config/event";
 import { cn, fmtEventDate } from "@/lib/accent";
 import { fmtDate } from "@/lib/platform-utils";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 const statusCopy: Record<Certificate["status"], string> = {
   eligible: "You're eligible. Awaiting organizer approval.",
@@ -26,7 +27,7 @@ export default function CertificatesPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Certificates" title="Proof you were there" description="Certificates are issued only after organizers approve them. Previews are samples." />
+      <PageHeader eyebrow="Certificates" title="Proof you were there" description={DEMO_MODE ? "Certificates are issued only after organizers approve them. Previews are samples." : "Certificates are issued only after organizers approve them. Download the PDF of an issued certificate; it carries a verification link."} />
       <DemoBanner className="mb-5">Demo: no certificate here is a real issued document. Previews carry a SAMPLE watermark.</DemoBanner>
       <Async q={q} empty={(d) => d.length === 0 && <EmptyState icon={<Award className="size-5" />} title="No certificates yet">Participation certificates become available after the event.</EmptyState>}>
         {(list) => {
@@ -50,7 +51,7 @@ export default function CertificatesPage() {
                   <span className="ml-auto flex gap-2">
                     {current.status === "issued" ? (
                       <>
-                        <Button size="sm" icon={<Download className="size-4" />} onClick={() => window.print()}>Download PDF</Button>
+                        <Button size="sm" icon={<Download className="size-4" />} onClick={() => (DEMO_MODE ? window.print() : window.open(`/api/v1/certificates/${current.id}/pdf`, "_blank", "noopener"))}>Download PDF</Button>
                         <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={() => window.print()}>Print</Button>
                       </>
                     ) : <Button size="sm" disabled icon={<Download className="size-4" />}>Download available after issuance</Button>}
@@ -74,7 +75,7 @@ function CertificateArt({ cert, participant }: { cert: Certificate; participant:
         <div aria-hidden className="absolute inset-3 rounded-lg border-2 border-blue" />
         <div aria-hidden className="absolute inset-y-0 left-0 w-6 bg-yellow" />
         <div aria-hidden className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-          <p className="font-display rotate-[-22deg] text-center text-4xl leading-tight font-bold whitespace-pre-line text-coral/35 select-none sm:text-5xl">{issued ? "DEMO" : "SAMPLE — NOT AN\nISSUED CERTIFICATE"}</p>
+          <p className="font-display rotate-[-22deg] text-center text-4xl leading-tight font-bold whitespace-pre-line text-coral/35 select-none sm:text-5xl">{issued ? (DEMO_MODE ? "DEMO" : "") : "SAMPLE — NOT AN\nISSUED CERTIFICATE"}</p>
         </div>
         <div className="relative flex h-full flex-col items-center justify-center px-14 text-center">
           <Logo className="w-24" />
