@@ -26,3 +26,6 @@ export { Rubric } from "./rubric.model";
 export { JudgeAssignment } from "./judge-assignment.model";
 export { Evaluation } from "./evaluation.model";
 export { Result, ResultSet } from "./result.model";
+export { Notification } from "./notification.model";
+export { Announcement } from "./announcement.model";
+export { Certificate } from "./certificate.model";
