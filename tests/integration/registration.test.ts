@@ -1,3 +1,4 @@
+import { formatReference } from "@/server/utils/identifiers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { EventSettings, Outbox, Registration, Segment, SegmentRegistration } from "@/server/models";
 import { withTransaction } from "@/server/database/transaction";
@@ -28,7 +29,7 @@ beforeEach(async () => {
 describe("sign-up with segments", () => {
   it("creates account, profile, pending registration and segment seats in one transaction", async () => {
     const { participant, registrationReference } = await signUp(["hack", "ctf"]);
-    expect(registrationReference).toBe("SWE-R-000001");
+    expect(registrationReference).toBe(formatReference("registration", 1));
     const reg = await Registration.findOne({ participantId: participant._id }).lean();
     expect(reg).toMatchObject({ registrationStatus: "pending", verificationStatus: "pending", paymentStatus: "notRequired", holdsSeat: true });
     expect(await SegmentRegistration.countDocuments({ participantId: participant._id, status: "pending" })).toBe(2);

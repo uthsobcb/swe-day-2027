@@ -1,3 +1,4 @@
+import { formatReference } from "@/server/utils/identifiers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Types } from "mongoose";
 import { AuditLog, Outbox, Participant, Payment, Registration, RoleAssignment, Segment, SubmissionForm, Ticket, User } from "@/server/models";
@@ -116,7 +117,7 @@ describe("payments", () => {
   it("creates a server-priced payment; evidence never confirms; verification confirms and issues the ticket", async () => {
     const p = await signUp([]);
     const pay = (await Payment.findOne({ participantId: p.participant._id }).lean())!;
-    expect(pay).toMatchObject({ amountMinorUnits: 20_000, status: "pending", paymentReference: "SWE-PAY-000001" });
+    expect(pay).toMatchObject({ amountMinorUnits: 20_000, status: "pending", paymentReference: formatReference("payment", 1) });
 
     await submitEvidence(p.participant._id, String(pay._id), { method: "Bank transfer", transactionId: "TRX-123456" }, String(p.userId), "req");
     expect(await Registration.findById(pay.registrationId).lean()).toMatchObject({ registrationStatus: "pending", paymentStatus: "pending", reservationExpiresAt: null });

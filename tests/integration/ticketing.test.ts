@@ -1,3 +1,4 @@
+import { formatReference } from "@/server/utils/identifiers";
 import { randomUUID } from "node:crypto";
 import { Types } from "mongoose";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -46,7 +47,7 @@ async function ticketed(segments: string[] = []) {
 describe("ticket issuance", () => {
   it("issues one ticket on confirmation and stores only a hash plus ciphertext of the credential", async () => {
     const { ticket, qr, participant } = await ticketed();
-    expect(ticket).toMatchObject({ ticketReference: "SWE-T-000001", status: "active", credentialVersion: 1 });
+    expect(ticket).toMatchObject({ ticketReference: formatReference("ticket", 1), status: "active", credentialVersion: 1 });
     expect(qr).toMatch(/^SWE27:[A-Za-z0-9_-]{43}$/);
     const raw = JSON.stringify(await Ticket.findOne({ participantId: participant._id }).lean());
     expect(raw).not.toContain(qr.slice(6));
@@ -62,7 +63,7 @@ describe("ticket issuance", () => {
     const { participant } = await ticketed();
     const { bytes, filename } = await ticketPdf(String(participant._id));
     expect(Buffer.from(bytes).subarray(0, 5).toString()).toBe("%PDF-");
-    expect(filename).toBe("SWE-T-000001.pdf");
+    expect(filename).toBe(`${formatReference("ticket", 1)}.pdf`);
   });
 });
 

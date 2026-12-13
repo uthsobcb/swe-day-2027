@@ -51,7 +51,7 @@ Every thrown value goes through `toAppError`. Duplicate key → 409, Zod → 422
 - Transactions (`withTransaction`) wrap every multi-document change. The callback may be retried, so side effects go through the **outbox** inside the same transaction.
 - The outbox worker (`/api/v1/cron/outbox`, `Authorization: Bearer $CRON_SECRET`) leases jobs atomically and retries with exponential backoff up to `maxAttempts`, then marks them `dead`. Payloads that carry one-time links are scrubbed after delivery. Without `RESEND_API_KEY`, development logs emails; production fails the job rather than pretend it sent.
 - Rate limits live in MongoDB (one atomic upsert per hit, TTL cleanup), so every instance shares them. No Redis needed.
-- Human-readable references (`SWE-P-000001`) come from atomic counters. They are labels, never credentials.
+- Human-readable references (`SWE-P-711953`) come from atomic counters, scrambled by a fixed permutation so they don't reveal registration counts. They are labels, never credentials.
 
 ## Frontend integration plan
 

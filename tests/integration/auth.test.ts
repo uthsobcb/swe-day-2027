@@ -1,3 +1,4 @@
+import { formatReference } from "@/server/utils/identifiers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AuthToken, AuditLog, Outbox, Participant, User } from "@/server/models";
 import { changePassword, registerAccount, requestPasswordReset, resendVerification, resetPassword, verifyEmail } from "@/server/modules/auth/auth.service";
@@ -19,7 +20,7 @@ beforeEach(resetDb);
 describe("account registration", () => {
   it("creates user + participant atomically, hashes the password and queues verification", async () => {
     const r = await registerAccount({ name: "Test", email: " Test@Example.com ", password: "correct horse", participant: profile }, "req_test1234");
-    expect(r.participantReference).toBe("SWE-P-000001");
+    expect(r.participantReference).toBe(formatReference("participant", 1));
     const u = await User.findOne({ normalizedEmail: "test@example.com" }).select("+passwordHash").lean();
     expect(u!.accountStatus).toBe("pendingVerification");
     expect(u!.passwordHash).toMatch(/^\$argon2id\$/);
