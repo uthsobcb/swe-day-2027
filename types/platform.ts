@@ -204,6 +204,8 @@ export type Submission = {
   versions: SubmissionVersion[];
   history: StatusEvent[];
   internalNotes: Note[];
+  /** Saved edits since the last submit; staff still see the submitted copy. */
+  unsubmittedChanges?: boolean;
 };
 
 /* ───────── Judging ───────── */

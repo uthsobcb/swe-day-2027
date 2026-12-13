@@ -85,6 +85,7 @@ function Editor({ seg, form, sub, pid }: { seg: SegmentView; form: SubmissionFor
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<Submission | null>(null);
   const [snapshot, setSnapshot] = useState<Submission["versions"][number] | null>(null);
+  const [unsubmitted, setUnsubmitted] = useState(!!sub.unsubmittedChanges);
   const editable = sub.open && editableStates.includes(sub.status);
   const noun = workflows[seg.admin.workflow].submissionNoun || "submission";
 
@@ -92,6 +93,7 @@ function Editor({ seg, form, sub, pid }: { seg: SegmentView; form: SubmissionFor
     setSave({ state: "saving" });
     const s = await api.saveSubmissionDraft({ segmentSlug: seg.slug, participantId: pid, answers: a });
     setSave({ state: "saved", at: s.updatedAt });
+    setUnsubmitted(!!s.unsubmittedChanges);
     setDirty(false);
     return s;
   };
@@ -149,6 +151,7 @@ function Editor({ seg, form, sub, pid }: { seg: SegmentView; form: SubmissionFor
       <Header seg={seg} sub={sub} />
       {!sub.open && <Notice tone="warning" title="Submissions are not open" className="mb-4">You can review what&apos;s saved, but changes are disabled.</Notice>}
       {sub.status === "changes_requested" && <Notice tone="warning" title="Changes requested" className="mb-4">{sub.history.at(-1)?.reason ?? "Organizers asked for changes. Update and resubmit."}</Notice>}
+      {editable && unsubmitted && <Notice tone="warning" title="Changes not submitted" className="mb-4">Your saved edits aren&apos;t submitted yet. Organizers see your last submitted version until you resubmit.</Notice>}
       {sub.open && !editable && <Notice tone="info" title="Locked" className="mb-4">This {noun} is {sub.status.replace("_", " ")}. Editing is disabled while organizers review it.</Notice>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">

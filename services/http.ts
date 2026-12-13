@@ -214,12 +214,12 @@ type BSubmission = {
   id: string; submissionReference: string; ownerType: "team" | "individual"; teamId: string | null; participantId: string | null; title: string; formVersion: number;
   answers: Record<string, AnswerValue>; status: string; createdAt: string; updatedAt: string; submittedAt: string | null;
   versions: { version: number; kind: "draft" | "submitted"; savedAt: string; by: string; answers: Record<string, AnswerValue> }[];
-  statusHistory: BHistory[]; internalNotes?: { at: string; by: string; text: string }[];
+  statusHistory: BHistory[]; internalNotes?: { at: string; by: string; text: string }[]; unsubmittedChanges?: boolean;
 };
 type BTeam = {
   id: string; teamReference: string; name: string; description: string; segment: string; leaderId: string; joinCode: string | null; status: string; createdAt: string;
   statusHistory: BHistory[]; members: { participantId: string; role: "leader" | "member"; joinedAt: string; name: string; participantReference: string }[];
-  invitations: BInvitation[]; submission: BSubmission | null;
+  invitations: BInvitation[]; submission: BSubmission | null; flag?: { reason: string } | null;
 };
 type BInvitation = { id: string; teamId?: string; participantId: string; invitedBy: string; status: TeamInvitation["status"]; createdAt: string; name?: string };
 type BForm = { id: string; segment: string; version: number; status?: "draft" | "published"; fields: SubmissionField[]; updatedAt?: string; publishedAt?: string; publishedVersions?: { version: number; publishedAt: string; fields: SubmissionField[] }[] };
@@ -232,7 +232,7 @@ const toSubmission = (s: BSubmission, segmentSlug: string): Submission => ({
   id: s.id, ref: s.submissionReference, segmentSlug, formVersion: s.formVersion, ownerType: s.ownerType, teamId: s.teamId ?? undefined, participantId: s.participantId ?? undefined,
   title: s.title, answers: s.answers, status: SUB_STATUS[s.status] ?? (s.status as SubmissionStatus), createdAt: s.createdAt, updatedAt: s.updatedAt, submittedAt: s.submittedAt ?? undefined,
   versions: s.versions, history: toHistory(s.statusHistory).map((h) => ({ ...h, to: SUB_STATUS[h.to] ?? h.to, from: h.from && (SUB_STATUS[h.from] ?? h.from) })),
-  internalNotes: (s.internalNotes ?? []).map((n, i) => ({ id: `${s.id}-${i}`, ...n })),
+  internalNotes: (s.internalNotes ?? []).map((n, i) => ({ id: `${s.id}-${i}`, ...n })), unsubmittedChanges: s.unsubmittedChanges,
 });
 
 const toInvitation = (i: BInvitation, teamId: string): TeamInvitation => ({ id: i.id, teamId: i.teamId ?? teamId, participantId: i.participantId, invitedBy: i.invitedBy, status: i.status, at: i.createdAt });
@@ -249,6 +249,7 @@ function toTeamView(t: BTeam, segs: Map<string, SegmentView>): TeamView {
     invitations: t.invitations.map((i) => ({ ...toInvitation(i, t.id), name: i.name ?? "" })),
     segment: segs.get(t.segment) ?? ({ slug: t.segment, name: t.segment, short: t.segment } as SegmentView),
     submission: t.submission ? toSubmission(t.submission, t.segment) : null,
+    flagged: t.flag?.reason,
   };
 }
 
@@ -617,7 +618,13 @@ const implemented: Partial<EventService> = {
     const account = d.account;
     const participant = toParticipant(d.participant, { email: account?.email ?? "", emailVerified: !!account?.emailVerifiedAt, accountStatus: ACCOUNT[account?.accountStatus ?? ""] ?? "active" });
     const reg = d.registration;
-    const [issued] = await call<BTicketAdmin[]>("GET", `/admin/tickets?q=${encodeURIComponent(d.participant.participantReference)}&pageSize=1`).then((r) => r.data, () => []);
+    type SubRow = BSubmission & { segment: string };
+    // Each list is scoped to what this staff member may see; one they can't read shows empty.
+    const [[issued], teams, subs] = await Promise.all([
+      call<BTicketAdmin[]>("GET", `/admin/tickets?q=${encodeURIComponent(d.participant.participantReference)}&pageSize=1`).then((r) => r.data, () => []),
+      Promise.all([allPages<BTeam>(`/admin/teams?participantId=${participantId}`), segmentViews()]).then(([rows, segs]) => rows.map((t) => toTeamView(t, segs)), () => []),
+      allPages<SubRow>(`/admin/submissions?participantId=${participantId}`).then((rows) => rows.map((r) => toSubmission(r, r.segment)), () => []),
+    ]);
     const ticket = issued ? adminTicket(issued) : null;
     const out: ParticipantDetail = {
       participant,
@@ -626,8 +633,8 @@ const implemented: Partial<EventService> = {
       payment: reg ? derivedPayment(reg) : derivedPayment({ _id: "", participantId, paymentStatus: "notRequired" } as BRegistration),
       ticket: ticket ?? derivedTicket(reg, participantId),
       checkIns: ticket?.checkIns ?? [],
-      // Collections from later phases; none can exist yet.
-      teams: [], submissions: [], certificates: [],
+      teams, submissions: subs,
+      certificates: [], // phase 7
       segments: d.segments.map((s) => toSegmentRegistration({ ...s, id: s._id }, participantId)),
       activity: d.history.map((h) => ({ id: h._id, at: h.timestamp, actorId: h.actorId ?? "system", actorName: h.actorName, role: ROLE[h.actorRole as BRole] ?? "admin", action: h.action, resource: h.resourceType, resourceRef: reg?.registrationReference ?? "", reason: h.reason ?? undefined })),
     };
@@ -650,6 +657,9 @@ const implemented: Partial<EventService> = {
   async setTeamStatus(id, status, reason) {
     if (status === "disbanded") throw new ServiceError("validation", "Only the team leader can disband a team.");
     await post(`/admin/teams/${id}/status`, { status: status === "correction_requested" ? "correctionRequested" : status, reason: reason ?? null });
+  },
+  async flagTeam(id, reason) {
+    await post(`/admin/teams/${id}/flag`, { reason });
   },
   async listSubmissionsAdmin() {
     type Row = BSubmission & { segment: string; segmentName: string; ownerName: string };
@@ -682,7 +692,7 @@ const actionPath = (s: RegistrationStatus) => ({ approve: "approve", reject: "re
 
 const LATER: Record<string, string> = {
   setPaymentStatus: "Payments", listPayments: "Payments",
-  flagTeam: "Team flags", assignJudges: "Judging",
+  assignJudges: "Judging",
   getNotifications: "Notifications", markNotificationsRead: "Notifications", getAnnouncementsFor: "Announcements", getFavorites: "Schedule favourites", toggleFavorite: "Schedule favourites",
   getParticipantResults: "Results", getCertificates: "Certificates",
 };
