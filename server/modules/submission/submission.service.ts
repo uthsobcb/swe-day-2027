@@ -188,6 +188,8 @@ export async function saveDraft(participantId: Id, input: { segment: string; ans
 /** Submits (or resubmits) the current answers. Every required field must be filled and the window must be open. */
 export async function submit(sub: SubmissionDoc, participantId: Id, actor: ActorRef) {
   return withTransaction(async (session) => {
+    // Defence in depth: routes already load the submission owner-only.
+    if (!(await isOwner(sub, participantId, session))) throw notFound("Submission");
     const seg = (await Segment.findById(sub.segmentId).session(session).lean())!;
     if (seg.publicationStatus !== "published" || !submissionsOpen(seg)) throw conflict(`The submission window for ${seg.name} is closed.`);
     if (!EDITABLE.includes(sub.status as (typeof EDITABLE)[number])) throw conflict("This submission can't be changed right now.");
