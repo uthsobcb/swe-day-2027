@@ -75,6 +75,8 @@ export type Payment = {
   transactionRef: string;
   evidence?: string;
   status: PaymentStatus;
+  /** Why finance staff rejected the reported transfer (shown to the participant). */
+  rejectionReason?: string;
   history: StatusEvent[];
 };
 
@@ -335,6 +337,18 @@ export type AuditLog = {
 };
 
 /* ───────── The whole demo database ───────── */
+/** An account participants send fees to. Numbers are entered by finance staff, never hard-coded. */
+export type PaymentAccount = {
+  key: string;
+  provider: string;
+  accountType: "personal" | "merchant" | "agent" | "bank";
+  accountNumber: string;
+  accountName: string;
+  instructions: string;
+  active: boolean;
+};
+export type PaymentOptions = { paymentRequired: boolean; currency: string; accounts: Omit<PaymentAccount, "active">[] };
+
 export type DemoDB = {
   users: User[];
   staffRoles: StaffRole[];
@@ -365,4 +379,5 @@ export type DemoDB = {
   /** userId -> favourite schedule activity ids */
   favorites: Record<ID, ID[]>;
   counters: Record<string, number>;
+  paymentAccounts: PaymentAccount[];
 };

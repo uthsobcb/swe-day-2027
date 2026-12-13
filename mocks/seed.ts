@@ -401,5 +401,7 @@ export function createSeed(): DemoDB {
     auditLogs,
     favorites: { "u-p-0001": ["opening", "talks"] },
     counters: { participant: PEOPLE, team: tn, submission: sn, audit: auditLogs.length, notification: notifications.length },
+    // Organizers add real numbers in the admin Payments page; the demo starts with none.
+    paymentAccounts: [],
   };
 }

@@ -1,5 +1,5 @@
 "use client";
-import { Award, Bell, CalendarDays, FileText, Home, LayoutGrid, Medal, Ticket, Trophy, User, Users } from "lucide-react";
+import { Award, Bell, CalendarDays, FileText, Home, LayoutGrid, Medal, Ticket, Trophy, User, Users, Wallet } from "lucide-react";
 import { AppShell, type NavGroup, type NavItem } from "@/components/shell/AppShell";
 import { isParticipantRole } from "@/config";
 
@@ -7,6 +7,7 @@ const groups: NavGroup[] = [
   { items: [
     { href: "/portal", label: "Dashboard", icon: Home, exact: true },
     { href: "/portal/ticket", label: "My ticket", icon: Ticket },
+    { href: "/portal/payment", label: "Payment", icon: Wallet },
     { href: "/portal/segments", label: "My segments", icon: LayoutGrid },
     { href: "/portal/teams", label: "Teams", icon: Users },
     { href: "/portal/submissions", label: "Submissions", icon: FileText },

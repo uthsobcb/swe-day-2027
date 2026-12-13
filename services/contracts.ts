@@ -5,7 +5,7 @@
  */
 import type {
   Announcement, AppNotification, AuditLog, Certificate, CheckIn, CheckpointId, CustomSegment, Evaluation, Judge, Participant,
-  Payment, PaymentStatus, Permission, Registration, RegistrationStatus, Result, ResultSet, Rubric, RubricCriterion, ScheduleActivity,
+  Payment, PaymentAccount, PaymentOptions, PaymentStatus, Permission, Registration, RegistrationStatus, Result, ResultSet, Rubric, RubricCriterion, ScheduleActivity,
   SegmentAdmin, SegmentRegistration, StaffRole, Submission, SubmissionField, SubmissionForm, SubmissionStatus, Team, TeamInvitation,
   TeamMember, TeamStatus, Ticket, TicketStatus, User, AnswerValue, Audience, Role,
 } from "@/types/platform";
@@ -100,6 +100,8 @@ export type NewRegistration = {
   authMethod: "password" | "passwordless";
   /** Sent once over HTTPS to be hashed server-side; never stored on the client. */
   password?: string;
+  /** A transfer already made to one of the listed accounts; finance staff verify it. */
+  payment?: { method: string; transactionId: string };
 };
 
 export interface EventService {
@@ -133,6 +135,10 @@ export interface EventService {
   toggleFavorite(userId: string, activityId: string): Promise<string[]>;
   getParticipantResults(participantId: string): Promise<{ segment: SegmentView; submission: Submission; result: Result | null; published: boolean; feedback: Evaluation[] }[]>;
   getCertificates(participantId: string): Promise<Certificate[]>;
+  /** Public: whether a fee is collected and the active accounts to pay into. */
+  getPaymentOptions(): Promise<PaymentOptions>;
+  getMyPayment(): Promise<Payment | null>;
+  submitPaymentEvidence(paymentId: string, evidence: { method: string; transactionId: string }): Promise<void>;
 
   /* segments & schedule */
   getSegments(opts?: { includeUnpublished?: boolean }): Promise<SegmentView[]>;
@@ -168,6 +174,8 @@ export interface EventService {
   setRegistrationStatus(registrationId: string, status: RegistrationStatus, reason?: string): Promise<void>;
   setRegistrationStatusBulk(ids: string[], status: RegistrationStatus, reason?: string): Promise<void>;
   setPaymentStatus(paymentId: string, status: PaymentStatus, reason?: string): Promise<void>;
+  listPaymentAccounts(): Promise<{ paymentRequired: boolean; accounts: PaymentAccount[] }>;
+  savePaymentAccounts(input: { paymentRequired: boolean; accounts: PaymentAccount[] }): Promise<unknown>;
   listPayments(): Promise<(Payment & { name: string; registrationRef: string })[]>;
   assignSegment(participantId: string, slug: string): Promise<void>;
   addParticipantNote(participantId: string, text: string): Promise<void>;

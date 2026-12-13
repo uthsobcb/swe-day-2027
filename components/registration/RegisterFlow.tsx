@@ -13,6 +13,8 @@ import { categories, registrationSchema, stepFields, stepIssues, type Registrati
 import { accentFg, accentHex, cn } from "@/lib/accent";
 import { SegmentArt } from "@/components/illustrations/SegmentArt";
 import { Announce } from "@/components/ui/primitives";
+import { AccountList, EvidenceFields } from "@/components/payment/PayFields";
+import { useServiceQuery } from "@/hooks/use-service";
 import { api, ServiceError } from "@/services";
 import { useDemoStore } from "@/stores/demo-store";
 import { DEMO_MODE } from "@/lib/demo-mode";
@@ -60,17 +62,19 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
       segments: preselect && getSegment(preselect) ? [preselect] : [],
       tshirt: "", dietary: "", accessibility: "",
       authMethod: "password", password: "", confirm: "",
-      terms: false as unknown as true, privacy: false as unknown as true, simulatePayment: true,
+      terms: false as unknown as true, privacy: false as unknown as true, simulatePayment: true, payMethod: "", payTxn: "",
     },
   });
   const { register, formState: { errors, isSubmitting }, setValue, setError, trigger, handleSubmit, control, getValues } = form;
   const v = useWatch({ control }) as Registration;
   const chosen = v.segments ?? [];
+  const payOptions = useServiceQuery(() => api.getPaymentOptions(), []);
+  const payable = !!payOptions.data?.paymentRequired && (payOptions.data?.accounts.length ?? 0) > 0;
   const feeCfg = event.registration.fees;
   const fees = feeCfg && (() => {
     const base = feeCfg.base[({ Student: "student", Faculty: "faculty", Alumni: "alumni", Guest: "guest" } as const)[v.category] ?? "student"];
     const later = chosen.filter((s) => feeCfg.chargedOnApproval.includes(s));
-    const charged = chosen.length - later.length;
+    const charged = chosen.filter((s) => !later.includes(s) && !feeCfg.freeSegments.includes(s)).length;
     return { base, per: feeCfg.perSegment, charged, later, total: base + charged * feeCfg.perSegment };
   })();
 
@@ -97,6 +101,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
         batch: data.batch || "—", category: data.category, segments: data.segments, tshirt: data.tshirt, dietary: data.dietary, accessibility: data.accessibility, authMethod: data.authMethod,
         // Live mode sends it once to be hashed server-side; the demo service ignores it.
         ...(DEMO_MODE ? {} : { password: data.password }),
+        ...(data.payTxn ? { payment: { method: data.payMethod, transactionId: data.payTxn.toUpperCase() } } : {}),
       });
       // Clear the password from form state either way.
       setValue("password", "");
@@ -107,7 +112,10 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
       setDone({ ref: participant.ref, passNo: ticket?.passNo ?? null, approved: simulate, email: data.email, passwordless: data.authMethod === "passwordless" });
       window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
     } catch (e) {
-      if (e instanceof ServiceError && e.code === "conflict") {
+      const payProblem = e instanceof ServiceError && e.details.find((d) => d.path?.startsWith("payment"));
+      if (payProblem) {
+        setError(payProblem.path === "payment.method" ? "payMethod" : "payTxn", { message: e.message });
+      } else if (e instanceof ServiceError && e.code === "conflict") {
         const field = e.details.some((d) => d.path?.includes("studentId")) ? "studentId" : "email";
         setError(field, { message: e.message });
         setDir(-1);
@@ -194,7 +202,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                         <span className="mono-label block opacity-70">{categoryLabel(s.category)}</span>
                         <span className="font-display block leading-tight font-bold">{s.name}</span>
                         <span className="mt-1 flex items-center gap-1 text-xs opacity-80">{team ? <><Users className="size-3" /> Team-based · team formed in portal</> : (s.details.participation ?? "Format: to be announced")}</span>
-                        {feeCfg && <span className="mt-1 block text-xs font-bold">+৳{feeCfg.perSegment}{feeCfg.chargedOnApproval.includes(s.slug) ? " if your team is selected" : ""}</span>}
+                        {feeCfg && <span className="mt-1 block text-xs font-bold">{feeCfg.freeSegments.includes(s.slug) ? "Free" : <>+৳{feeCfg.perSegment}{feeCfg.chargedOnApproval.includes(s.slug) ? " if your team is selected" : ""}</>}</span>}
                       </span>
                       <span className={cn("absolute top-2 right-2 grid size-6 place-items-center rounded-full border-2 border-current", on && "bg-ink text-paper")}>{on && <Check className="size-3.5" />}</span>
                     </label>
@@ -279,8 +287,26 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                     <p className="font-display text-2xl font-bold">{fees ? `৳${fees.total}` : "Not announced yet"}</p>
                     {fees && <p className="mt-1 text-sm text-ink/70">৳{fees.base} registration{fees.charged > 0 && <> + ৳{fees.per} × {fees.charged} segment{fees.charged === 1 ? "" : "s"}</>}{fees.later.length > 0 && <>. {fees.later.map((s) => getSegment(s)?.name).join(", ")}: ৳{fees.per} only if your team is selected</>}</p>}
                   </div>
-                  <Announce>Payment details will be announced</Announce>
+                  {!payable && <Announce>Payment details will be announced</Announce>}
                 </div>
+                {payable && fees && (
+                  <div className="mt-5 space-y-4 border-t-2 border-dashed border-ink/30 pt-5">
+                    <div>
+                      <p className="font-display text-lg font-bold">Pay now (optional)</p>
+                      <p className="text-sm text-ink/70">Send ৳{fees.total} to one of these, then enter the transaction ID from your receipt. You can also pay later from your portal. Organizers verify every payment before your ticket is issued.</p>
+                    </div>
+                    <AccountList accounts={payOptions.data!.accounts} />
+                    <EvidenceFields
+                      accounts={payOptions.data!.accounts}
+                      method={v.payMethod ?? ""}
+                      txn={v.payTxn ?? ""}
+                      onMethod={(x) => setValue("payMethod", x, { shouldValidate: false })}
+                      onTxn={(x) => setValue("payTxn", x, { shouldValidate: false })}
+                      errors={{ method: errors.payMethod?.message, txn: errors.payTxn?.message }}
+                      inputClass={cn(inputBase, "border-ink")}
+                    />
+                  </div>
+                )}
                 {DEMO_MODE && <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border-2 border-dashed border-ink/50 bg-yellow/40 p-3 text-sm">
                   <input type="checkbox" {...register("simulatePayment")} className="mt-0.5 size-5 accent-blue" />
                   <span><strong>Simulate payment &amp; approval (demo)</strong><br />Instantly marks this fictional registration as paid and approved so you can see a valid ticket. No money moves, no gateway is contacted. Leave unchecked to see the pending flow.</span>

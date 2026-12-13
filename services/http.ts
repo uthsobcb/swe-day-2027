@@ -10,7 +10,7 @@ import { signIn, signOut } from "next-auth/react";
 import type {
   AccountStatus, AnswerValue, AuditLog, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
   Role, ScheduleActivity, SegmentAdmin, SegmentRegistration, Submission, SubmissionField, SubmissionForm, SubmissionStatus, TeamInvitation, TeamStatus,
-  Ticket, TicketStatus, User, Evaluation, Result, ResultSet, Rubric, RubricCriterion, Announcement, AppNotification, Certificate, NotificationKind,
+  Ticket, TicketStatus, User, Evaluation, Result, ResultSet, Rubric, RubricCriterion, Announcement, AppNotification, Certificate, NotificationKind, PaymentAccount, PaymentOptions,
 } from "@/types/platform";
 import type { Accent, SegmentCategory, VenueId, ScheduleCategory } from "@/types";
 import type { AdminAnalytics, EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session, SubmissionRow, TeamView } from "./contracts";
@@ -164,11 +164,11 @@ const derivedPayment = (r: BRegistration): Payment => ({
 });
 type BPayment = {
   id: string; paymentReference: string; registrationId: string; participantId: string; method: string; amountMinorUnits: number; providerTransactionId: string | null;
-  status: string; statusHistory: BHistory[]; participantName?: string; registrationReference?: string;
+  status: string; statusHistory: BHistory[]; participantName?: string; registrationReference?: string; rejectionReason?: string | null;
 };
 const toPayment = (p: BPayment): Payment => ({
   id: p.id, ref: p.paymentReference, registrationId: p.registrationId, participantId: p.participantId, method: p.method || "—", expected: p.amountMinorUnits / 100,
-  received: p.status === "verified" ? p.amountMinorUnits / 100 : 0, transactionRef: p.providerTransactionId ?? "", status: PAYMENT[p.status] ?? "pending", history: toHistory(p.statusHistory),
+  received: p.status === "verified" ? p.amountMinorUnits / 100 : 0, transactionRef: p.providerTransactionId ?? "", status: PAYMENT[p.status] ?? "pending", history: toHistory(p.statusHistory), rejectionReason: p.rejectionReason ?? undefined,
 });
 const PAY_ACTION: Partial<Record<PaymentStatus, string>> = { verified: "verify", rejected: "reject", waived: "waive", refunded: "refund" };
 
@@ -396,6 +396,7 @@ const implemented: Partial<EventService> = {
         tShirtSize: input.tshirt || null, dietaryPreference: input.dietary.trim(), accessibilityRequirements: input.accessibility.trim(),
       },
       segments: input.segments,
+      ...(input.payment ? { payment: input.payment } : {}),
     });
     const signedIn = input.authMethod === "password" && !!input.password && !!(await credentialsSignIn(input.email, input.password).catch(() => null));
     const now = new Date().toISOString();
@@ -483,6 +484,16 @@ const implemented: Partial<EventService> = {
   async toggleFavorite(_userId, activityId) {
     return post<string[]>(`/participants/me/favorites/${encodeURIComponent(activityId)}`);
   },
+  getPaymentOptions: () => get<PaymentOptions>("/public/payment-options"),
+  async getMyPayment() {
+    const [p] = await get<BPayment[]>("/payments/me");
+    return p ? toPayment(p) : null;
+  },
+  async submitPaymentEvidence(paymentId, evidence) {
+    await post(`/payments/${paymentId}/evidence`, evidence);
+  },
+  listPaymentAccounts: () => get<{ paymentRequired: boolean; accounts: PaymentAccount[] }>("/admin/payment-accounts"),
+  savePaymentAccounts: (input) => put("/admin/payment-accounts", input),
   async getCertificates(participantId) {
     return (await get<BCertificate[]>("/certificates/me")).map((c) => toCertificate(c, participantId));
   },

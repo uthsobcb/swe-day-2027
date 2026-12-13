@@ -182,7 +182,7 @@ export const mockService: EventService = {
     d.participants.push(participant);
     const registration = { id: `reg-${pad(n)}`, participantId: id, ref: participant.ref, createdAt: t, status: "pending" as const, history: [{ at: t, by: "participant", to: "pending" }] };
     d.registrations.push(registration);
-    d.payments.push({ id: `pay-${pad(n)}`, ref: `SWE27-PAY-${pad(n)}`, registrationId: registration.id, participantId: id, method: "Not selected", expected: SAMPLE_FEE_BDT, received: 0, transactionRef: "—", status: "pending", history: [{ at: t, by: "system", to: "pending" }] });
+    d.payments.push({ id: `pay-${pad(n)}`, ref: `SWE27-PAY-${pad(n)}`, registrationId: registration.id, participantId: id, method: input.payment?.method ?? "Not selected", expected: SAMPLE_FEE_BDT, received: 0, transactionRef: input.payment?.transactionId ?? "—", status: "pending", history: [{ at: t, by: "system", to: "pending" }] });
     const ticket = { id: `tkt-${pad(n)}`, participantId: id, passNo: `SWE27-P-${pad(n)}`, credential: `DEMO-${rand(8)}`, status: "registration_pending" as const, issuedAt: null, version: 1, revokedCredentials: [], history: [{ at: t, by: "system", to: "registration_pending" }] };
     d.tickets.push(ticket);
     input.segments.forEach((slug) => d.segmentRegistrations.push({ id: `sr-${rand(6)}`, participantId: id, segmentSlug: slug, status: "pending_approval", at: t, rulesAcknowledged: false }));
@@ -192,6 +192,19 @@ export const mockService: EventService = {
     return { participant, registration, ticket, signedIn: true };
   }),
   resendVerification: () => run(() => undefined),
+  getPaymentOptions: () => run(() => ({ paymentRequired: true, currency: "BDT", accounts: (db().paymentAccounts ?? []).filter((a) => a.active) })),
+  getMyPayment: () => run(() => db().payments.find((x) => x.participantId === db().participants.find((p) => p.userId === st().session.userId)?.id) ?? null),
+  submitPaymentEvidence: (paymentId, e) => mutate((d) => {
+    const pay = must(d.payments.find((x) => x.id === paymentId), "Payment");
+    if (pay.status !== "pending" && pay.status !== "rejected") throw new ServiceError("conflict", `This payment is already ${pay.status}.`);
+    if (!(d.paymentAccounts ?? []).some((a) => a.active && a.provider.toLowerCase() === e.method.toLowerCase())) throw new ServiceError("validation", "Choose one of the listed payment methods.");
+    pay.history.push({ at: now(), by: "participant", from: pay.status, to: "pending", reason: "Payment details submitted (demo)" });
+    Object.assign(pay, { method: e.method, transactionRef: e.transactionId.toUpperCase(), status: "pending", rejectionReason: undefined });
+  }),
+  listPaymentAccounts: () => run(() => ({ paymentRequired: true, accounts: db().paymentAccounts ?? [] })),
+  savePaymentAccounts: ({ accounts }) => mutate((d) => {
+    d.paymentAccounts = accounts;
+  }),
   verifyEmail: (code) => mutate((d) => {
     if (code.trim() !== DEMO_VERIFICATION_CODE) throw new ServiceError("validation", `Incorrect code. In this demo the code is ${DEMO_VERIFICATION_CODE}.`);
     const p = must(d.participants.find((x) => x.userId === st().session.userId), "Participant");

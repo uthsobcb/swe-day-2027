@@ -35,6 +35,9 @@ export const reviewSchema = z.object({
   terms: z.literal(true, "You need to accept the terms"),
   privacy: z.literal(true, "You need to acknowledge the privacy policy"),
   simulatePayment: z.boolean(),
+  /** Optional "pay now": both or neither. */
+  payMethod: z.string(),
+  payTxn: z.string().trim(),
 });
 
 export const registrationSchema = z.object({ ...personalSchema.shape, ...participationSchema.shape, ...extraSchema.shape, ...accountSchema.shape, ...reviewSchema.shape });
@@ -45,7 +48,7 @@ export const stepFields: (keyof Registration)[][] = [
   ["segments"],
   ["tshirt", "dietary", "accessibility"],
   ["authMethod", "password", "confirm"],
-  ["terms", "privacy", "simulatePayment"],
+  ["terms", "privacy", "simulatePayment", "payMethod", "payTxn"],
 ];
 
 /** Cross-field rules zod object refinements would skip while other steps are still incomplete. */
@@ -58,6 +61,10 @@ export function stepIssues(step: number, v: Registration): { field: keyof Regist
   if (step === 3 && v.authMethod === "password") {
     if (v.password.length < 8) out.push({ field: "password", message: "Use at least 8 characters" });
     else if (v.password !== v.confirm) out.push({ field: "confirm", message: "Passwords don't match" });
+  }
+  if (step === 4 && (v.payTxn || v.payMethod)) {
+    if (!v.payMethod) out.push({ field: "payMethod", message: "Choose how you paid" });
+    if (!/^[A-Z0-9-]{6,40}$/.test(v.payTxn.toUpperCase())) out.push({ field: "payTxn", message: "Enter the transaction ID exactly as your receipt shows it" });
   }
   return out;
 }

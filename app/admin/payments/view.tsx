@@ -9,6 +9,7 @@ import { useAction, useServiceQuery, useSession } from "@/hooks/use-service";
 import { Async, Button, ConfirmButton, LoadingBlock, Modal, Notice, PageHeader, Stat, StatusPill, labelFor } from "@/components/ui/app-kit";
 import { DataTable, col } from "@/components/tables/DataTable";
 import { RequirePerm, Timeline } from "@/features/admin-ops/ui";
+import { PaymentAccountsButton } from "@/features/admin-ops/PaymentAccounts";
 import { fmtBDT } from "@/lib/platform-utils";
 import { SAMPLE_FEE_BDT } from "@/config/demo";
 import { DEMO_MODE } from "@/lib/demo-mode";
@@ -73,7 +74,7 @@ export function PaymentsView() {
 
   return (
     <RequirePerm perm="payments.manage">
-      <PageHeader eyebrow="Finance" title="Payments" description="Verify, reject, refund or waive registration payments." />
+      <PageHeader eyebrow="Finance" title="Payments" description="Verify, reject, refund or waive registration payments." actions={<PaymentAccountsButton />} />
       {DEMO_MODE && <Notice tone="warning" className="mb-4" title="Demo amounts only">
         Registration fees are not announced. Every amount here is a sample value ({fmtBDT(SAMPLE_FEE_BDT)}) for fictional records. No payment gateway is connected.
       </Notice>}

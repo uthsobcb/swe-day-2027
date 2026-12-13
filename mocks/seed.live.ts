@@ -8,6 +8,6 @@ export function createSeed(): DemoDB {
   return {
     users: [], staffRoles: [], participants: [], registrations: [], payments: [], tickets: [], checkIns: [], segmentAdmin: [], customSegments: [],
     segmentRegistrations: [], teams: [], teamMembers: [], invitations: [], forms: [], submissions: [], judges: [], assignments: [], rubrics: [],
-    evaluations: [], resultSets: [], schedule: [], scheduleStatus: "draft", announcements: [], notifications: [], certificates: [], auditLogs: [], favorites: {}, counters: {},
+    evaluations: [], resultSets: [], schedule: [], scheduleStatus: "draft", announcements: [], notifications: [], certificates: [], auditLogs: [], favorites: {}, counters: {}, paymentAccounts: [],
   };
 }
