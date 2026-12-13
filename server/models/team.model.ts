@@ -27,6 +27,8 @@ const schema = new Schema(
     joinCode: { type: String, default: null },
     status: { type: String, enum: TEAM_STATUSES, default: "forming" },
     statusHistory: { type: [{ at: Date, by: String, from: String, to: String, reason: String, _id: false }], default: [] },
+    /** Staff-only note that something needs a look. Never returned to participants. */
+    flag: { type: new Schema({ reason: { type: String, required: true, maxlength: 500 }, by: String, at: Date }, { _id: false }), default: null },
   },
   base,
 );

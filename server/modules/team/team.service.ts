@@ -1,7 +1,9 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { Types, type ClientSession } from "mongoose";
+import { env } from "@/server/config/env";
 import { withTransaction } from "@/server/database/transaction";
+import { enqueue } from "@/server/integrations/queue/outbox";
 import { Participant } from "@/server/models/participant.model";
 import { Segment } from "@/server/models/segment.model";
 import { SEAT_HOLDING, SegmentRegistration } from "@/server/models/segment-registration.model";
@@ -107,6 +109,7 @@ export async function teamDtos(teams: TeamDoc[], opts: { viewerParticipantId?: I
         name: person.get(String(i.participantId))?.fullName ?? "",
       })),
       submission: sub ? submissionDto(sub, { staff: opts.staff }) : null,
+      ...(opts.staff ? { flag: t.flag ?? null } : {}),
     };
   });
 }
@@ -224,7 +227,7 @@ export async function inviteMember(team: TeamDoc, leaderId: Id, query: string, a
     assertEditable(team, seg);
     const q = query.trim();
     const user = q.includes("@") ? await User.findOne({ normalizedEmail: normalizeEmail(q) }).select("_id").session(session).lean() : null;
-    const invitee = await Participant.findOne(user ? { userId: user._id } : { participantReference: q.toUpperCase() }).select("_id fullName").session(session).lean();
+    const invitee = await Participant.findOne(user ? { userId: user._id } : { participantReference: q.toUpperCase() }).select("_id fullName userId").session(session).lean();
     if (!invitee) throw notFound("Participant with that email or reference");
     if (team.members.some((m) => same(m.participantId, invitee._id))) throw conflict(`${invitee.fullName} is already in this team.`);
     if (await SegmentRegistration.exists({ participantId: invitee._id, segmentId: seg._id, teamId: { $ne: null } }).session(session)) {
@@ -235,6 +238,11 @@ export async function inviteMember(team: TeamDoc, leaderId: Id, query: string, a
     if (await TeamInvitation.exists({ teamId: team._id, participantId: invitee._id, status: "pending" }).session(session)) throw conflict("An invitation is already pending.");
     const [inv] = await TeamInvitation.create([{ teamId: team._id, participantId: invitee._id, invitedBy: leaderId }], { session });
     await auditTeam(actor, "invite", team._id, { participantId: String(invitee._id) }, session);
+    const to = await User.findById(invitee.userId).select("email").session(session).lean();
+    if (to?.email) {
+      const vars = { name: invitee.fullName, team: team.name, segment: seg.name, url: `${env().APP_URL}/portal/teams` };
+      await enqueue("email.send", { to: to.email, template: "teamInvitation", vars }, `email:team-invite:${inv._id}`, session);
+    }
     return { id: String(inv._id), teamId: String(team._id), participantId: String(invitee._id), invitedBy: String(leaderId), status: inv.status, createdAt: inv.createdAt, name: invitee.fullName };
   });
 }
@@ -350,6 +358,8 @@ export async function listTeamsAdmin(actor: Actor, params: URLSearchParams) {
   }
   const q = params.get("q")?.trim();
   if (q) filter.$or = [{ name: { $regex: escapeRegex(q), $options: "i" } }, { teamReference: q.toUpperCase() }];
+  const pid = params.get("participantId");
+  if (pid) filter["members.participantId"] = Types.ObjectId.isValid(pid) ? pid : null;
   const [teams, total] = await Promise.all([Team.find(filter).sort(page.sort).skip(page.skip).limit(page.pageSize).lean(), Team.countDocuments(filter)]);
   return { rows: await teamDtos(teams, { staff: true }), meta: page.meta(total) };
 }
@@ -362,6 +372,16 @@ export async function setTeamStatus(actorOrNull: Actor | null, id: string, statu
     const r = await Team.updateOne({ _id: team._id, status: team.status }, { $set: { status }, $push: { statusHistory: history(ref, team.status, status, reason) } }, { session });
     if (!r.modifiedCount) throw conflict("The team changed. Reload and try again.");
     await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: "team.set_status", resourceType: "Team", resourceId: id, previousState: { status: team.status }, newState: { status }, reason, requestId }, session);
+  });
+}
+
+/** Staff-only flag; flagging again replaces the reason. */
+export async function flagTeam(actorOrNull: Actor | null, id: string, reason: string, requestId: string) {
+  const { team } = await requireTeamMembership(actorOrNull, id);
+  const actor = requirePermission(actorOrNull, "team.manage", { segmentId: String(team.segmentId) });
+  return withTransaction(async (session) => {
+    await Team.updateOne({ _id: team._id }, { $set: { flag: { reason, by: actor.userId, at: new Date() } } }, { session });
+    await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: "team.flag", resourceType: "Team", resourceId: id, previousState: { flag: team.flag?.reason ?? null }, newState: { flag: reason }, reason, requestId }, session);
   });
 }
 

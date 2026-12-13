@@ -11,3 +11,4 @@ export const codeSchema = z.strictObject({ code: z.string().trim().min(4).max(20
 export const respondSchema = z.strictObject({ accept: z.boolean() });
 export const transferSchema = z.strictObject({ participantId: z.string().regex(/^[a-f\d]{24}$/i) });
 export const teamStatusSchema = z.strictObject({ status: z.enum(STAFF_TEAM_STATUSES), reason: z.string().trim().max(500).nullable().default(null) });
+export const flagSchema = z.strictObject({ reason: z.string().trim().min(3).max(500) });
