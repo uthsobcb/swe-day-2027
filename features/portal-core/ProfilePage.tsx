@@ -47,7 +47,8 @@ function PersonalForm({ p }: { p: Participant }) {
   const [v, setV] = useState<Editable>(pick(p));
   const [errors, setErrors] = useState<Partial<Record<keyof Editable, string>>>({});
   const { run, pending } = useAction();
-  const photo = useDemoStore((s) => s.ephemeral.photos[p.id]);
+  const google = useSession().user?.image;
+  const photo = useDemoStore((s) => s.ephemeral.photos[p.id]) ?? google;
   const dirty = JSON.stringify(v) !== JSON.stringify(pick(p));
   const set = <K extends keyof Editable>(k: K, val: Editable[K]) => setV((x) => ({ ...x, [k]: val }));
 

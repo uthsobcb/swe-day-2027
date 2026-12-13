@@ -181,7 +181,7 @@ export async function revokeSessions(userId: string, actorId: string, requestId:
 
 export async function getMe(userId: string) {
   const [user, participant] = await Promise.all([
-    User.findById(userId).select("name email primaryRole accountStatus emailVerifiedAt lastLoginAt createdAt").lean(),
+    User.findById(userId).select("name email primaryRole accountStatus emailVerifiedAt imageUrl lastLoginAt createdAt").lean(),
     Participant.findOne({ userId }).select("-__v").lean(),
   ]);
   if (!user) throw new AppError("UNAUTHENTICATED", "Please sign in to continue.");

@@ -180,7 +180,7 @@ export function AppShell({ app, title, groups, mobileNav, allow, search, childre
                 {notifications > 0 && <span className="absolute top-0.5 right-0.5 grid min-w-4 place-items-center rounded-full bg-coral px-1 text-[10px] font-bold">{notifications}</span>}
               </Link>
             )}
-            {user && <UserMenu name={user.name} role={roleLabel[user.role]} app={app} />}
+            {user && <UserMenu name={user.name} image={user.image} role={roleLabel[user.role]} app={app} />}
           </div>
         </header>
 
@@ -211,13 +211,13 @@ export function AppShell({ app, title, groups, mobileNav, allow, search, childre
   );
 }
 
-function UserMenu({ name, role, app }: { name: string; role: string; app: string }) {
+function UserMenu({ name, image, role, app }: { name: string; image?: string; role: string; app: string }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   return (
     <div className="relative">
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu" className="flex items-center gap-2 rounded-full p-0.5 hover:bg-ink/5" aria-label={`Account menu for ${name}`}>
-        <Avatar name={name} size={34} />
+        <Avatar name={name} src={image} size={34} />
       </button>
       {open && (
         <div role="menu" className="absolute right-0 z-40 mt-2 w-60 rounded-2xl border border-ink/15 bg-white p-2 shadow-xl" onMouseLeave={() => setOpen(false)}>

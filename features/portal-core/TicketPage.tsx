@@ -17,10 +17,10 @@ import type { TicketStatus } from "@/types/platform";
 const STATES = Object.keys(ticketStateUi) as TicketStatus[];
 
 export function TicketPage() {
-  const { participant: p } = useSession();
+  const { participant: p, user } = useSession();
   const ticket = useServiceQuery(() => (p ? api.getParticipantTicket(p.id) : Promise.reject(new Error("No participant profile"))), [p?.id]);
   const segs = useServiceQuery(() => (p ? api.getParticipantSegments(p.id) : Promise.resolve([])), [p?.id]);
-  const photo = useDemoStore((s) => (p ? s.ephemeral.photos[p.id] : undefined));
+  const photo = useDemoStore((s) => (p ? s.ephemeral.photos[p.id] : undefined)) ?? user?.image;
   const [preview, setPreview] = useState<TicketStatus | null>(null);
   const [full, setFull] = useState(false);
   const stage = useRef<HTMLDivElement>(null);

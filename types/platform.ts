@@ -30,6 +30,8 @@ export type User = {
   staffRoleId?: ID;
   /** Segment slugs a coordinator/judge is limited to. Empty = all. */
   segmentScopes: string[];
+  /** Profile picture from Google sign-in, if they used it. */
+  image?: string;
   /** Checkpoint ids a volunteer is limited to. */
   checkpointScopes?: string[];
   organization?: string;

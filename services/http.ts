@@ -72,7 +72,7 @@ type BParticipant = {
   participantCategory: string; tShirtSize: string | null; dietaryPreference: string; accessibilityRequirements: string; createdAt: string;
   email?: string; emailVerified?: boolean; accountStatus?: string;
 };
-type BUser = { _id: string; name: string; email: string; primaryRole: BRole; accountStatus: string; emailVerifiedAt: string | null };
+type BUser = { _id: string; name: string; email: string; primaryRole: BRole; accountStatus: string; emailVerifiedAt: string | null; imageUrl?: string | null };
 type BRegistration = {
   _id: string; registrationReference: string; participantId: string; registrationStatus: string; paymentStatus: string; verificationStatus: string;
   feeSnapshot?: { amountMinorUnits: number }; registeredAt: string | null; createdAt: string; confirmedAt?: string | null;
@@ -339,7 +339,7 @@ async function loadSession(): Promise<Session | null> {
   try {
     const me = await get<Me>("/auth/me");
     const role = me.roles.includes("superAdmin") ? "super_admin" : ROLE[me.roles.find((r) => r !== "participant") ?? me.user.primaryRole] ?? "participant";
-    const user: User = { id: me.user._id, name: me.user.name, email: me.user.email, role, participantId: me.participant?._id, segmentScopes: [] };
+    const user: User = { id: me.user._id, name: me.user.name, email: me.user.email, role, participantId: me.participant?._id, segmentScopes: [], image: me.user.imageUrl ?? undefined };
     const participant = me.participant
       ? toParticipant(me.participant, { email: me.user.email, emailVerified: !!me.user.emailVerifiedAt, accountStatus: ACCOUNT[me.user.accountStatus] ?? "active" })
       : null;

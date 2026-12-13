@@ -12,6 +12,8 @@ const schema = new Schema(
     // Absent for accounts that have not set a password yet (passwordless activation, staff invite).
     passwordHash: { type: String, select: false },
     emailVerifiedAt: { type: Date, default: null },
+    /** Profile picture from Google, refreshed at each Google sign-in. Only https://*.googleusercontent.com. */
+    imageUrl: { type: String, default: null, maxlength: 500 },
     primaryRole: { type: String, enum: ROLES, default: "participant" },
     accountStatus: { type: String, enum: ACCOUNT_STATUSES, default: "pendingVerification", index: true },
     lastLoginAt: { type: Date, default: null },

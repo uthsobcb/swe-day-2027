@@ -21,6 +21,17 @@ const credentials = z.object({ email: z.string().max(254), password: z.string().
 
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
 
+/** Google's avatar URL, only if it really is one (it's rendered as an <img> for other users too). */
+export function googlePicture(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 500) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && (u.hostname === "googleusercontent.com" || u.hostname.endsWith(".googleusercontent.com")) ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
   trustHost: true,
   session: { strategy: "jwt", maxAge: SESSION_MAX_AGE, updateAge: 60 * 60 },
@@ -73,7 +84,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => ({
         const u = await User.findOne({ normalizedEmail: normalizeEmail(profile.email) }).select("emailVerifiedAt accountStatus sessionVersion").lean();
         if (!u) return null;
         // Google proved the address, so it counts as email verification.
-        await User.updateOne({ _id: u._id }, { $set: { lastLoginAt: new Date(), ...(u.emailVerifiedAt ? {} : { emailVerifiedAt: new Date() }), ...(u.accountStatus === "pendingVerification" ? { accountStatus: "active" } : {}) } });
+        const picture = googlePicture(profile.picture);
+        await User.updateOne({ _id: u._id }, { $set: { lastLoginAt: new Date(), ...(picture ? { imageUrl: picture } : {}), ...(u.emailVerifiedAt ? {} : { emailVerifiedAt: new Date() }), ...(u.accountStatus === "pendingVerification" ? { accountStatus: "active" } : {}) } });
         token.uid = String(u._id);
         token.sv = u.sessionVersion;
         return token;

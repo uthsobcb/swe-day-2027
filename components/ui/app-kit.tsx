@@ -147,8 +147,8 @@ export function Avatar({ name, src, size = 40, className }: { name: string; src?
   const hue = [...name].reduce((h, c) => h + c.charCodeAt(0), 0) % 4;
   const bg = ["bg-yellow", "bg-lime", "bg-violet", "bg-ice"][hue];
   return src ? (
-    // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
-    <img src={src} alt="" width={size} height={size} className={cn("shrink-0 rounded-full border border-ink/15 object-cover", className)} style={{ width: size, height: size }} />
+    // eslint-disable-next-line @next/next/no-img-element -- local previews and Google avatars (no-referrer, or Google may refuse them)
+    <img src={src} alt="" width={size} height={size} referrerPolicy="no-referrer" className={cn("shrink-0 rounded-full border border-ink/15 object-cover", className)} style={{ width: size, height: size }} />
   ) : (
     <span aria-hidden className={cn("font-display grid shrink-0 place-items-center rounded-full border border-ink/15 font-bold", bg, className)} style={{ width: size, height: size, fontSize: size * 0.38 }}>
       {initials(name)}

@@ -37,7 +37,8 @@ function Dashboard({ participant: p, userId }: { participant: Participant; userI
   const notes = useServiceQuery(() => api.getNotifications(userId), [userId]);
   const ann = useServiceQuery(() => api.getAnnouncementsFor(userId), [userId]);
   const pays = useServiceQuery(() => api.getMyPayments(), [p.id]);
-  const photo = useDemoStore((s) => s.ephemeral.photos[p.id]);
+  const google = useSession().user?.image;
+  const photo = useDemoStore((s) => s.ephemeral.photos[p.id]) ?? google;
   const { run, pending } = useAction();
 
   const t = ticket.data;
@@ -68,7 +69,7 @@ function Dashboard({ participant: p, userId }: { participant: Participant; userI
     { label: "Registered", detail: fmtDate(p.createdAt), done: true },
     { label: "Approved", detail: pendingTicket ? "Waiting for review" : t.status === "cancelled" ? "Cancelled" : "Confirmed", done: !pendingTicket && t.status !== "cancelled" },
     { label: "Ticket issued", detail: t.issuedAt ? fmtDate(t.issuedAt) : "After approval", done: !!t.issuedAt && t.status !== "cancelled" },
-    { label: "Event day", detail: fmtEventDate(event.date ?? "2027-01-28", { day: "numeric", month: "short", year: "numeric" }), done: t.status === "checked_in" },
+    { label: "Event day", detail: (event.date ? fmtEventDate(event.date, { day: "numeric", month: "short", year: "numeric" }) : "To be announced"), done: t.status === "checked_in" },
     { label: "Results", detail: "Announced after judging", done: false },
   ];
 
