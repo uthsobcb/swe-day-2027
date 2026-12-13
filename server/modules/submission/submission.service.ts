@@ -8,6 +8,8 @@ import { SEAT_HOLDING, SegmentRegistration } from "@/server/models/segment-regis
 import { EDITABLE, REVIEW_STATUSES, Submission } from "@/server/models/submission.model";
 import { SubmissionForm } from "@/server/models/submission-form.model";
 import { Team } from "@/server/models/team.model";
+import { User } from "@/server/models/user.model";
+import { enqueue } from "@/server/integrations/queue/outbox";
 import { audit } from "@/server/modules/audit/audit.service";
 import { currentEvent, windowOpen } from "@/server/modules/event/event.service";
 import type { ActorRef } from "@/server/modules/registration/registration.service";
@@ -38,6 +40,7 @@ export const submissionsOpen = (seg: Pick<SegmentDoc, "submissionsOpen" | "submi
 
 /** Participants never see internal notes. */
 export function submissionDto(s: SubmissionDoc, opts: { staff?: boolean } = {}) {
+  const lastSubmitted = s.versions.findLast((v) => v.kind === "submitted");
   return {
     id: String(s._id),
     submissionReference: s.submissionReference,
@@ -47,7 +50,9 @@ export function submissionDto(s: SubmissionDoc, opts: { staff?: boolean } = {}) 
     participantId: s.participantId ? String(s.participantId) : null,
     title: s.title,
     formVersion: s.formVersion,
-    answers: s.answers as Record<string, unknown>,
+    // Staff review what was submitted; edits saved since then stay the participant's working copy.
+    answers: ((opts.staff && lastSubmitted?.answers) || s.answers) as Record<string, unknown>,
+    unsubmittedChanges: !!lastSubmitted && s.versions.at(-1)?.kind === "draft",
     status: s.status,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
@@ -201,6 +206,14 @@ export async function submit(sub: SubmissionDoc, participantId: Id, actor: Actor
       { session },
     );
     if (!r.modifiedCount) throw conflict("The submission changed. Reload and try again.");
+    const [who, user] = await Promise.all([
+      Participant.findById(participantId).select("fullName").session(session).lean(),
+      actor.userId ? User.findById(actor.userId).select("email").session(session).lean() : null,
+    ]);
+    if (user?.email) {
+      const vars = { name: who?.fullName ?? "there", title: sub.title || "Untitled", reference: sub.submissionReference, segment: seg.name, url: `${env().APP_URL}/portal/submissions` };
+      await enqueue("email.send", { to: user.email, template: "submissionReceived", vars }, `email:submission:${sub._id}:${sub.versions.length + 1}`, session);
+    }
     await audit({ actorId: actor.userId, actorRole: actor.role, action: "submission.submit", resourceType: "Submission", resourceId: String(sub._id), previousState: { status: sub.status }, newState: { status: to, formVersion: form.version }, requestId: actor.requestId }, session);
   });
 }
@@ -289,6 +302,13 @@ export async function listSubmissionsAdmin(actor: Actor, params: URLSearchParams
   }
   const q = params.get("q")?.trim();
   if (q) filter.$or = [{ title: { $regex: escapeRegex(q), $options: "i" } }, { submissionReference: q.toUpperCase() }];
+  const pid = params.get("participantId");
+  if (pid) {
+    // Their own submission plus their teams'. ponytail: a former team's submission drops off once they leave.
+    const valid = Types.ObjectId.isValid(pid);
+    const teamIds = valid ? (await Team.find({ "members.participantId": pid }).select("_id").lean()).map((t) => t._id) : [];
+    filter.$and = [{ $or: [{ participantId: valid ? pid : null }, { teamId: { $in: teamIds } }] }];
+  }
   const [subs, total] = await Promise.all([Submission.find(filter).sort(page.sort).skip(page.skip).limit(page.pageSize).lean(), Submission.countDocuments(filter)]);
   const [teams, people, segs] = await Promise.all([
     Team.find({ _id: { $in: subs.map((s) => s.teamId).filter(Boolean) } }).select("name").lean(),

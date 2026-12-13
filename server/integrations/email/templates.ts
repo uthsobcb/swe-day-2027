@@ -33,5 +33,13 @@ export const templates = {
     subject: "Your SWE-DAY 2027 registration is confirmed",
     ...layout(`You're in, ${p.name}!`, `Your registration ${p.reference} is confirmed. Your e-ticket and segment workspaces are in the participant portal.`, { label: "Open the portal", url: p.url }, "Sign in to view or print your ticket. Never share your ticket QR code."),
   }),
+  teamInvitation: (p: { name: string; team: string; segment: string; url: string }) => ({
+    subject: `You're invited to join ${p.team} for SWE-DAY 2027`,
+    ...layout(`Hi ${p.name}, you have a team invitation`, `The team ${p.team} invited you to join them for ${p.segment}.`, { label: "View the invitation", url: p.url }, "Accept or decline it in the participant portal. If you don't know this team, you can ignore this email."),
+  }),
+  submissionReceived: (p: { name: string; title: string; reference: string; segment: string; url: string }) => ({
+    subject: `We received your ${p.segment} submission`,
+    ...layout(`Thanks, ${p.name}`, `Your submission "${p.title}" (${p.reference}) for ${p.segment} was received.`, { label: "View your submission", url: p.url }, "Until organizers start reviewing it, you can change and resubmit it in the portal while submissions are open."),
+  }),
 };
 export type TemplateName = keyof typeof templates;
