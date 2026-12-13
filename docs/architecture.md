@@ -178,6 +178,25 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
   - The PDF (`/certificates/:id/pdf`) is generated on demand from the snapshot, for the owner only, and carries the verification link and a QR code.
   - `/public/certificates/verify/:token` returns only the reference, name, title and issue date, and returns `valid: false` once a certificate is revoked.
 
+## Production hardening (phase 8)
+
+- **Reference docs** are generated from the code by `npm run docs:generate`, and `tests/unit/openapi.test.ts` fails when they're stale:
+  - `docs/openapi.json`: OpenAPI 3.1 for all 152 operations. Each one has a description, the permissions named in the route, request schemas from Zod (`z.toJSONSchema`), query parameters and the response envelope. It is served at `/api/v1/openapi`: open in development, staff with `audit.read` in production.
+  - `docs/permissions.md`: the role × permission matrix.
+  - `docs/database.md`: collections, references and indexes.
+- **Deployment and operations:** `docs/deployment.md` covers environment, database setup, build, cron, health, the go-live checklist and load expectations. `docs/operations.md` covers backups and restore tests, incidents, emergency closure and revocation, scan failures, payment reconciliation, staff recovery and a retention proposal.
+- **No demo code in production:** live builds alias `@/services/mock` and `@/mocks/seed` to empty stand-ins (`next.config.ts`), so the mock service and fictional seed data never ship. This was checked by searching the built chunks.
+- **Rate limits** were added for QR verify and confirm (900 per 15 minutes per staff account, well above a gate's pace), manual check-in lookup, final submission and public certificate verification (per IP). All limits share counters through MongoDB across instances.
+- **Indexes:** `tests/integration/indexes.test.ts` runs `explain()` on the busiest queries and fails on any collection scan. Partial unique indexes (`$type: "string"`) are only used when the query repeats that condition, so the join-code, team-name, check-in retry and certificate-token lookups now do. Added `Team.leaderParticipantId` and changed notifications to `{userId, _id}`.
+- **Concurrency and authorization** (`tests/integration/hardening.test.ts`):
+  - one ticket however many confirmations race;
+  - one verification however many finance staff click at once;
+  - one submitted version however many final submits race;
+  - an invitation acceptance and a join-code join racing for the last team slot: one wins;
+  - revoked roles, bumped sessions and suspended accounts lose access on the next request;
+  - judges can't edit rubrics;
+  - `submit()` re-checks ownership itself, in addition to the route's owner-only load.
+
 ## Running locally
 
 ```
@@ -233,7 +252,16 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
 - Frontend: notifications, the unread badge, the dashboard announcements, schedule favourites, schedule editing, the announcements admin, and certificates (admin and portal) are live. `LATER` in `services/http.ts` is empty.
 - Tests: `tests/integration/engagement.test.ts`.
 
+**Phase 8 (done):** reference docs and the staleness test, deployment and operations docs, demo code kept out of live builds, extra rate limits, the index test, and concurrency and authorization tests.
+
 **Known gaps:**
+- Phase 8:
+  - No browser end-to-end tests (Playwright). The spec's eight scenarios are covered at the service level across the integration tests, not by clicking through the UI.
+  - No load test has been run; `docs/deployment.md` says how to run one on staging.
+  - No error-monitoring provider is integrated; logs are structured and carry a request ID.
+  - There is no in-app OpenAPI viewer. The JSON loads into any OpenAPI tool.
+  - Report exports are CSV files built in the browser from admin lists. There are no server-side export endpoints with their own rate limit.
+  - Data retention periods are a proposal awaiting the institution's approval and aren't enforced automatically.
 - Phase 7:
   - The live operations page and reports page build their figures in the browser from the existing admin endpoints. The spec's dedicated `/admin/live/*` and `/admin/reports/*` endpoints (generated, downloadable reports) aren't built.
   - There's no deadline-reminder job and no notifications for ticket revocation or team membership changes. Announcements don't send email.
@@ -265,5 +293,5 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
   - The ticket venue shows "To be announced" until `config/event.ts` has a venue.
 - The admin registrations table fetches every page, because the existing table filters client-side. Move the filters to the API if numbers grow far past ~2,000.
 - Profile photos are local previews only. Uploads arrive with storage, and the initials avatar is used meanwhile.
-- UI flows were verified through the API and a production build, not by clicking through a browser. Playwright end-to-end tests are phase 8.
+- UI flows were verified through the API and a production build, not by clicking through a browser.
 - `requireJudgeAssignment` and `requireEventScope` arrive with judging (phase 6). Google sign-in and a strict script CSP are still open from phase 1.
