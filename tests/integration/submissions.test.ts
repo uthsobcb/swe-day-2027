@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Types } from "mongoose";
-import { Segment, SegmentRegistration, Submission, SubmissionForm, Team } from "@/server/models";
+import { Outbox, Segment, SegmentRegistration, Submission, SubmissionForm, Team } from "@/server/models";
 import {
   acknowledgeRules, addSubmissionNote, getPublishedFormBySlug, listSubmissionsAdmin, loadSubmissionFor, mySubmissions, publishForm, saveDraft,
   saveFormDraft, setSubmissionStatus, submissionDto, submit,
@@ -100,6 +100,22 @@ describe("participant submissions", () => {
     await submit((await Submission.findById(id).lean())!, a.participant._id, ref(a.userId));
     expect((await Submission.findById(id).lean())!.status).toBe("resubmitted");
     expect((await mySubmissions(b.participant._id))[0]).toMatchObject({ segment: "hack", ownerType: "team", open: true, submission: { status: "resubmitted" } });
+    expect((await Outbox.find({ "payload.template": "submissionReceived" }).lean()).map((m) => m.payload.to)).toEqual([b.email, a.email]);
+  });
+
+  it("staff review the submitted copy while later edits stay a draft", async () => {
+    await publish();
+    const { a, b } = await team();
+    const id = await saveDraft(a.participant._id, { segment: "hack", answers: { project_name: "Rover", repo: "https://github.com/t/rover" } }, ref(a.userId));
+    await submit((await Submission.findById(id).lean())!, a.participant._id, ref(a.userId));
+    expect(submissionDto((await Submission.findById(id).lean())!).unsubmittedChanges).toBe(false);
+    await saveDraft(b.participant._id, { segment: "hack", answers: { project_name: "Half-done edit" } }, ref(b.userId));
+    const sub = (await Submission.findById(id).lean())!;
+    expect(submissionDto(sub)).toMatchObject({ status: "submitted", unsubmittedChanges: true, answers: { project_name: "Half-done edit" } });
+    expect(submissionDto(sub, { staff: true }).answers).toEqual({ project_name: "Rover", repo: "https://github.com/t/rover" });
+    // The admin list finds the team's submission from any member.
+    const { rows } = await listSubmissionsAdmin(coordinator(), new URLSearchParams({ participantId: String(b.participant._id) }));
+    expect(rows).toEqual([expect.objectContaining({ id: String(id), answers: { project_name: "Rover", repo: "https://github.com/t/rover" } })]);
   });
 
   it("refuses submitting with a stale copy after a teammate saved", async () => {

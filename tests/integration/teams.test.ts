@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Types } from "mongoose";
-import { AuditLog, Segment, SegmentRegistration, Submission, Team, TeamInvitation } from "@/server/models";
+import { AuditLog, Outbox, Segment, SegmentRegistration, Submission, Team, TeamInvitation } from "@/server/models";
 import { withTransaction } from "@/server/database/transaction";
 import { cancelRegistration, withdrawFromSegment } from "@/server/modules/registration/registration.service";
 import { Registration } from "@/server/models";
 import {
-  createTeam, disbandTeam, inviteMember, joinByCode, leaveTeam, listTeamsAdmin, myTeams, previewByCode, removeMember, requireTeamMembership,
+  createTeam, disbandTeam, flagTeam, inviteMember, joinByCode, leaveTeam, listTeamsAdmin, myTeams, previewByCode, removeMember, requireTeamMembership,
   respondToInvitation, setTeamStatus, transferLeadership, updateTeam,
 } from "@/server/modules/team/team.service";
 import { resetDb } from "./db";
@@ -103,6 +103,8 @@ describe("joining", () => {
     await respondToInvitation(y.participant._id, mine.invitations[0].id, false, ref(y.userId));
     expect(await TeamInvitation.countDocuments({ status: "pending" })).toBe(0);
     expect((await Team.findById(team._id).lean())!.members).toHaveLength(2);
+    const mail = await Outbox.find({ "payload.template": "teamInvitation" }).lean();
+    expect(mail.map((m) => m.payload.to).sort()).toEqual([x.email, y.email].sort());
   });
 
   it("previews by code with names only", async () => {
@@ -134,6 +136,18 @@ describe("access", () => {
     expect((await listTeamsAdmin(actor(undefined, [{ role: "segmentCoordinator", segmentIds: [otherId] }]), new URLSearchParams())).rows).toHaveLength(0);
     expect((await listTeamsAdmin(actor(undefined, [{ role: "segmentCoordinator", segmentIds: [hackId] }]), new URLSearchParams())).rows).toHaveLength(1);
     expect((await listTeamsAdmin(actor(undefined, [{ role: "segmentCoordinator", segmentIds: [otherId] }]), new URLSearchParams("segment=hack"))).rows).toHaveLength(0);
+  });
+
+  it("flags are staff-only and filter the admin list by member", async () => {
+    const { leader, team } = await leaderWithTeam();
+    const coord = actor(undefined, [{ role: "segmentCoordinator", segmentIds: [hackId] }]);
+    await expect(flagTeam(actor(leader.userId), String(team._id), "x", "req")).rejects.toMatchObject({ status: 403 });
+    await flagTeam(coord, String(team._id), "Suspicious duplicate", "req");
+    const byMember = await listTeamsAdmin(coord, new URLSearchParams({ participantId: String(leader.participant._id) }));
+    expect(byMember.rows).toEqual([expect.objectContaining({ id: String(team._id), flag: expect.objectContaining({ reason: "Suspicious duplicate" }) })]);
+    expect((await listTeamsAdmin(coord, new URLSearchParams({ participantId: "nope" }))).rows).toHaveLength(0);
+    expect((await myTeams(leader.participant._id)).teams[0]).not.toHaveProperty("flag");
+    expect(await AuditLog.countDocuments({ action: "team.flag" })).toBe(1);
   });
 
   it("lets staff with team.manage set a status, and a locked team cannot change", async () => {
