@@ -1,0 +1,144 @@
+import "server-only";
+import { Types, type ClientSession } from "mongoose";
+import { withTransaction } from "@/server/database/transaction";
+import { Participant } from "@/server/models/participant.model";
+import { PAYMENT_STATUSES, Payment } from "@/server/models/payment.model";
+import { Registration } from "@/server/models/registration.model";
+import { audit } from "@/server/modules/audit/audit.service";
+import { currentEvent } from "@/server/modules/event/event.service";
+import { tryAutoConfirm } from "@/server/modules/registration/registration.service";
+import type { Actor } from "@/server/security/authentication";
+import { requirePermission } from "@/server/security/authorization";
+import { conflict, forbidden, notFound } from "@/server/utils/errors";
+import { escapeRegex, pagination } from "@/server/utils/pagination";
+
+type PaymentDoc = NonNullable<Awaited<ReturnType<typeof loadPayment>>>;
+type Status = (typeof PAYMENT_STATUSES)[number];
+
+const loadPayment = (id: string, session?: ClientSession) => (Types.ObjectId.isValid(id) ? Payment.findById(id).session(session ?? null).lean() : null);
+
+export function paymentDto(p: PaymentDoc) {
+  return {
+    id: String(p._id), paymentReference: p.paymentReference, registrationId: String(p.registrationId), participantId: String(p.participantId),
+    provider: p.provider, method: p.method, amountMinorUnits: p.amountMinorUnits, currency: p.currency, providerTransactionId: p.providerTransactionId,
+    status: p.status, verifiedAt: p.verifiedAt, rejectionReason: p.rejectionReason, refundedAmountMinorUnits: p.refundedAmountMinorUnits,
+    statusHistory: p.statusHistory, createdAt: p.createdAt, updatedAt: p.updatedAt,
+  };
+}
+
+/* ───────── participant ───────── */
+
+export async function myPayments(participantId: Types.ObjectId) {
+  return (await Payment.find({ participantId }).sort({ createdAt: -1 }).lean()).map(paymentDto);
+}
+
+/**
+ * The participant reports how they paid. That only queues the payment for finance staff:
+ * nothing here marks it paid. Reporting also stops the unpaid seat hold from expiring meanwhile.
+ */
+export async function submitEvidence(participantId: Types.ObjectId, id: string, input: { method: string; transactionId: string }, actorUserId: string, requestId: string) {
+  await withTransaction(async (session) => {
+    const p = await loadPayment(id, session);
+    if (!p || !p.participantId.equals(participantId)) throw notFound("Payment");
+    if (p.status !== "pending" && p.status !== "rejected") throw conflict(`This payment is already ${p.status}.`);
+    const now = new Date();
+    const r = await Payment.updateOne(
+      { _id: p._id, status: p.status },
+      {
+        $set: { method: input.method, providerTransactionId: input.transactionId, status: "pending", rejectionReason: null },
+        ...(p.status === "rejected" ? { $push: { statusHistory: { at: now, by: actorUserId, from: "rejected", to: "pending", reason: "Payment details resubmitted" } } } : {}),
+      },
+      { session },
+    ).catch((e: { code?: number }) => {
+      // One transfer can't pay for two registrations.
+      throw e.code === 11000 ? conflict("This transaction ID was already used for another payment.") : e;
+    });
+    if (!r.modifiedCount) throw conflict("The payment changed. Reload and try again.");
+    await Registration.updateOne({ _id: p.registrationId, registrationStatus: "pending" }, { $set: { paymentStatus: "pending", reservationExpiresAt: null } }, { session });
+    await audit({ actorId: actorUserId, actorRole: "participant", action: "payment.evidence", resourceType: "Payment", resourceId: id, newState: { method: input.method, transactionId: input.transactionId }, requestId }, session);
+  });
+}
+
+/* ───────── staff ───────── */
+
+export async function listPaymentsAdmin(actorOrNull: Actor | null, params: URLSearchParams) {
+  requirePermission(actorOrNull, "payment.read");
+  const ev = await currentEvent();
+  const page = pagination(params, ["createdAt", "status"], "-createdAt");
+  const filter: Record<string, unknown> = { eventId: ev._id };
+  const status = params.get("status");
+  if (status) filter.status = status;
+  const q = params.get("q")?.trim();
+  if (q) {
+    const regs = await Registration.find({ registrationReference: q.toUpperCase() }).select("_id").lean();
+    filter.$or = [{ paymentReference: q.toUpperCase() }, { providerTransactionId: { $regex: `^${escapeRegex(q.toUpperCase())}` } }, { registrationId: { $in: regs.map((r) => r._id) } }];
+  }
+  const [rows, total] = await Promise.all([Payment.find(filter).sort(page.sort).skip(page.skip).limit(page.pageSize).lean(), Payment.countDocuments(filter)]);
+  const [people, regs] = await Promise.all([
+    Participant.find({ _id: { $in: rows.map((r) => r.participantId) } }).select("fullName").lean(),
+    Registration.find({ _id: { $in: rows.map((r) => r.registrationId) } }).select("registrationReference").lean(),
+  ]);
+  return {
+    rows: rows.map((p) => ({
+      ...paymentDto(p),
+      participantName: people.find((x) => x._id.equals(p.participantId))?.fullName ?? "",
+      registrationReference: regs.find((x) => x._id.equals(p.registrationId))?.registrationReference ?? "",
+    })),
+    meta: page.meta(total),
+  };
+}
+
+export async function getPaymentAdmin(actorOrNull: Actor | null, id: string) {
+  requirePermission(actorOrNull, "payment.read");
+  const p = await loadPayment(id);
+  if (!p) throw notFound("Payment");
+  return paymentDto(p);
+}
+
+export const PAYMENT_ACTIONS = ["verify", "reject", "waive", "refund"] as const;
+export type PaymentAction = (typeof PAYMENT_ACTIONS)[number];
+const RULES: Record<PaymentAction, { from: Status[]; to: Status; perm: "payment.verify" | "payment.refund" }> = {
+  verify: { from: ["pending"], to: "verified", perm: "payment.verify" },
+  reject: { from: ["pending"], to: "rejected", perm: "payment.verify" },
+  waive: { from: ["pending", "rejected"], to: "waived", perm: "payment.verify" },
+  refund: { from: ["verified"], to: "refunded", perm: "payment.refund" },
+};
+
+/**
+ * Staff decisions on a payment. The registration mirrors the result in the same transaction, and a
+ * verified or waived payment confirms the registration when every other condition already holds.
+ */
+export async function decidePayment(actorOrNull: Actor | null, id: string, action: PaymentAction, reason: string | null, requestId: string) {
+  const rule = RULES[action];
+  const actor = requirePermission(actorOrNull, rule.perm);
+  return withTransaction(async (session) => {
+    const p = await loadPayment(id, session);
+    if (!p) throw notFound("Payment");
+    const owner = await Participant.findById(p.participantId).select("userId").session(session).lean();
+    if (owner && String(owner.userId) === actor.userId) throw forbidden("You can't decide on your own payment.");
+    if (!rule.from.includes(p.status)) throw conflict(`A ${p.status} payment can't be ${rule.to}.`);
+    const reg = await Registration.findById(p.registrationId).select("registrationStatus").session(session).lean();
+    if (action !== "refund" && reg?.registrationStatus !== "pending") throw conflict(`The registration is ${reg?.registrationStatus ?? "missing"}.`);
+    if (action === "refund" && reg?.registrationStatus === "confirmed") throw conflict("Cancel the registration first, so its ticket is revoked.");
+
+    const now = new Date();
+    const r = await Payment.updateOne(
+      { _id: p._id, status: p.status },
+      {
+        $set: {
+          status: rule.to,
+          ...(action === "verify" ? { verifiedBy: actor.userId, verifiedAt: now } : {}),
+          ...(action === "reject" ? { rejectionReason: reason } : {}),
+          ...(action === "refund" ? { refundedAmountMinorUnits: p.amountMinorUnits } : {}),
+        },
+        $push: { statusHistory: { at: now, by: actor.userId, from: p.status, to: rule.to, reason } },
+      },
+      { session },
+    );
+    if (!r.modifiedCount) throw conflict("The payment changed. Reload and try again.");
+    await Registration.updateOne({ _id: p.registrationId }, { $set: { paymentStatus: rule.to } }, { session });
+    await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: `payment.${action}`, resourceType: "Payment", resourceId: id, previousState: { status: p.status }, newState: { status: rule.to, amountMinorUnits: p.amountMinorUnits }, reason, requestId }, session);
+    if (rule.to === "verified" || rule.to === "waived") await tryAutoConfirm(p.registrationId, session);
+    return paymentDto((await loadPayment(id, session))!);
+  });
+}

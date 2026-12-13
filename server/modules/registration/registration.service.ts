@@ -6,6 +6,7 @@ import { env } from "@/server/config/env";
 import { withTransaction } from "@/server/database/transaction";
 import { EventSettings } from "@/server/models/event-settings.model";
 import { Participant } from "@/server/models/participant.model";
+import { Payment } from "@/server/models/payment.model";
 import { Registration } from "@/server/models/registration.model";
 import { Segment } from "@/server/models/segment.model";
 import { SegmentRegistration } from "@/server/models/segment-registration.model";
@@ -185,6 +186,12 @@ export async function submitRegistration(id: Types.ObjectId | string, actor: Act
     paymentStatus: payable ? "pending" : "notRequired",
     reservationExpiresAt: payable && ev.reservationHoldHours ? new Date(now.getTime() + ev.reservationHoldHours * 3_600_000) : null,
   });
+  if (payable) {
+    await Payment.create(
+      [{ eventId: ev._id, registrationId: doc._id, participantId: doc.participantId, paymentReference: await nextReference("payment", session), amountMinorUnits: fee.amountMinorUnits, currency: doc.currency, statusHistory: [{ at: now, by: actor.userId ?? "system", to: "pending" }] }],
+      { session },
+    );
+  }
   return (await tryAutoConfirm(doc._id, session)) ?? doc;
 }
 
