@@ -66,7 +66,7 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 | participant profile, segments, notifications, favourites | `/participants/me/*`, `/segments/*`, `/notifications/*` | 2, 4, 7 |
 | tickets, `verifyTicket`, `checkInParticipant`, `listCheckIns` | `/tickets/*`, `/check-ins/*`, `/admin/tickets/*` | 3 |
 | teams, submission forms, submissions, rule acknowledgement | `/teams/*`, `/submissions/*`, `/segments/:slug/acknowledge-rules`, `/admin/forms/*`, `/admin/teams/*`, `/admin/submissions/*` | 4 |
-| admin registrations, payments, participants, staff, audit | `/admin/*` | 5 |
+| admin segments, payments, participants, staff, audit | `/admin/segments/*`, `/admin/payments/*`, `/payments/*`, `/admin/participants/:id/*`, `/admin/staff/*`, `/admin/permissions`, `/admin/audit-logs/*` | 5 |
 | judges, rubrics, evaluations, results | `/admin/judges`, `/judge/*`, `/admin/rubrics/*`, results | 6 |
 | announcements, schedule, certificates, analytics | `/admin/announcements`, `/admin/schedule`, `/certificates/*`, `/admin/analytics/*` | 7 |
 
@@ -117,6 +117,14 @@ Role names differ: the frontend `Role` (`admin`, `coordinator`, `volunteer`, `te
 - **Emails:** an invitation queues a `teamInvitation` email to the invitee, and each submit queues a `submissionReceived` receipt to the person who submitted. Both go through the outbox in the same transaction.
 - **Participant detail:** `/admin/teams` and `/admin/submissions` accept `participantId`, so the admin participant page lists that person's teams and submissions within the viewer's segment scope.
 
+## Administration (phase 5)
+
+- **Segments:** `/admin/segments` lists every segment the caller may configure (`segment.update` scope), drafts and archived included. `segment.create` holders create and duplicate; a duplicate copies configuration and the form's fields as a draft, never registrations, dates or fees. `PATCH /admin/segments/:id` applies only the fields that differ from the current state, so the settings page can send its whole form; every change except publishing needs a reason. Publishing, unpublishing and archiving also need `segment.publish`. `POST /admin/segments/:id/{publish|unpublish|archive|restore|duplicate|registration/open|registration/close|submissions/open|submissions/close}` are shortcuts for the same update. Capacity can't drop below the seats already held (conditional on `reservedCount`). A window can't be opened once its deadline has passed. Closing submissions sets the deadline to now, which also freezes team membership. Coordinators and judges are assigned on the staff page, not here. Every change clears the public cache.
+- **Participants:** `POST /admin/participants/:id/{suspend|reactivate|notes|segments}` need `participant.update`. Suspending ends every session. Accounts with staff roles, and your own account, are refused (use the staff page). Notes live in `Participant.staffNotes` (`select: false`), so no participant-facing query returns them, and the audit log records only that a note was added. Assigning a segment goes through the normal registration path, so eligibility, window and capacity apply. The participant detail's activity log now includes account and participant actions.
+- **Payments:** a `Payment` (`SWE-PAY-…`) is created in the same transaction as a registration submit that owes a fee. The amount comes from the server's fee snapshot. Provider `manual` only. The participant reports the method and transaction ID (`POST /payments/:id/evidence`, rate-limited). That queues it for finance staff and stops the unpaid seat hold from expiring; it never marks anything paid. A transaction ID is unique across payments. Staff `verify` and `reject` pending payments, `waive` pending or rejected ones (`payment.verify`), and `refund` verified ones only after the registration is cancelled (`payment.refund`). Everything but verify needs a reason. Nobody can decide on their own payment. The registration's `paymentStatus` mirrors the payment in the same transaction, and verify or waive confirms the registration when nothing else is outstanding.
+- **Staff:** `/admin/staff` (needs `staff.manage`) lists people with active role assignments. `invite` creates the account and emails a one-time activation link, or adds the role to an existing account without touching its password. `POST /admin/staff/:id/roles` grants a role (`replace: true` revokes the others in the same transaction). `DELETE …/roles/:assignmentId` revokes one. `revoke-access` revokes all and signs the person out. Rules: `assertCanGrant` (no permission you don't hold; superAdmin and eventAdmin only by a superAdmin), segment and checkpoint roles need a non-empty scope, nobody changes their own access, and the last active super administrator can't be removed. That last check writes a shared guard document, so two admins revoking each other at once conflict instead of both succeeding. Role permissions are code (`server/config/permissions.ts`); `GET /admin/permissions` shows the matrix, and the admin matrix is read-only outside demo mode.
+- **Audit:** `GET /admin/audit-logs/:id` returns one record with its redacted before and after states. There is no update or delete API.
+
 ## Running locally
 
 ```
@@ -154,7 +162,19 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
 - Frontend: the Teams, Submissions and Rule acknowledgement methods in `services/http.ts` are live. The participant segment workspace shows the real team and submission. Admin form builder, team and submission tables use the API.
 - Tests: `tests/unit/submission-rules.test.ts`, `tests/integration/teams.test.ts`, `tests/integration/submissions.test.ts`, and `tests/integration/routes.test.ts`, which drives route handlers over `Request` with the session stubbed (CSRF, 401/403/404, body limits, envelopes).
 
+**Phase 5 (done):**
+- Models: Payment. `Participant.staffNotes`.
+- API: admin segments (list, create, view, update, action shortcuts, duplicate), participant suspend, reactivate, notes and segment assignment, payments (participant list and evidence; admin list, view, verify, reject, waive, refund), staff (list, view, invite, grant, revoke, revoke access), permission matrix, audit record detail.
+- Frontend: `getSegments({ includeUnpublished })` and `getSegment(slug, { includeUnpublished })` use the admin API. Segment create, duplicate and settings, payments, account status, notes, segment assignment and staff are live. The staff modal gained a checkpoint picker for volunteer roles. Demo-only copy on the payments and staff screens shows only in demo mode.
+- Tests: `tests/integration/admin.test.ts` (scopes, escalation, the last super administrator under concurrent revocation, capacity and deadline guards, payment flow, note privacy) and more route tests.
+
 **Known gaps:**
+- Phase 5:
+  - There's no participant payment screen yet; `GET /payments/me` and `POST /payments/:id/evidence` exist. With no fees configured, every registration is free, so no payment records are created.
+  - No online payment provider: `/payments/initiate` and webhooks arrive with one, once official merchant credentials and policies exist.
+  - Role permissions can't be edited at runtime; that is deliberate. Extra per-assignment permissions exist in the API but not in the UI.
+  - `GET /admin/participants` (list) and `PATCH /admin/participants/:id` aren't built: the registrations list already searches and filters participants, and admins don't edit profiles. Per-segment analytics and participant lists (`/admin/segments/:id/analytics|participants`) are also left out; the dashboard and the registrations filter cover them.
+  - Assigning a segment can't bypass a closed registration window or full capacity.
 - Phase 4:
   - In-portal notifications for invitations and reviews are phase 7; only the emails exist.
   - Judges (phase 6) must score the last `submitted` entry in `versions`, as staff views already do.
@@ -165,11 +185,10 @@ Emails are printed to the server log in development (no `RESEND_API_KEY`). Run t
   - The PDF uses a standard font, so characters outside Latin-1 (for example Bangla names) are dropped from the PDF. The HTML ticket shows them.
   - The scanner's checkpoint picker is the static list in `config/demo.ts`, matched to the seeded slugs. A volunteer who picks a checkpoint they aren't assigned to gets a permission error.
   - There is no admin UI for checkpoints or for manual entitlement corrections yet; the checkpoint API exists.
-  - The live-operations dashboard (`/admin/live/*`) is phase 5.
+  - The live-operations dashboard (`/admin/live/*`) is phase 7.
   - The ticket venue shows "To be announced" until `config/event.ts` has a venue.
 - Live-mode screens for later phases (teams, submissions, notifications, results, certificates and most admin screens) show "isn't connected to the live system yet". Their methods throw `unavailable` from `services/http.ts`, and each phase removes its entries from `LATER`.
 - The admin registrations table fetches every page, because the existing table filters client-side. Move the filters to the API if numbers grow far past ~2,000.
-- `getSegments({ includeUnpublished })` returns published segments only until the admin segment API (phase 5).
 - The unread-notification badge shows 0 in live mode until phase 7.
 - Profile photos are local previews only. Uploads arrive with storage, and the initials avatar is used meanwhile.
 - UI flows were verified through the API and a production build, not by clicking through a browser. Playwright end-to-end tests are phase 8.
