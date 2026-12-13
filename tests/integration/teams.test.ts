@@ -1,3 +1,4 @@
+import { formatReference } from "@/server/utils/identifiers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Types } from "mongoose";
 import { AuditLog, Outbox, Segment, SegmentRegistration, Submission, Team, TeamInvitation } from "@/server/models";
@@ -31,7 +32,7 @@ async function leaderWithTeam(name = "Byte Club") {
 describe("creating teams", () => {
   it("makes the creator leader, links the segment registration and audits it", async () => {
     const { leader, team } = await leaderWithTeam();
-    expect(team).toMatchObject({ teamReference: "SWE-TEAM-0001", status: "forming", nameKey: "byte club" });
+    expect(team).toMatchObject({ teamReference: formatReference("team", 1), status: "forming", nameKey: "byte club" });
     expect(team.joinCode).toMatch(/^JOIN-[A-Z2-9]{8}$/);
     expect(team.members).toEqual([expect.objectContaining({ role: "leader" })]);
     expect((await SegmentRegistration.findOne({ participantId: leader.participant._id }).lean())!.teamId).toEqual(team._id);

@@ -1,3 +1,4 @@
+import { formatReference } from "@/server/utils/identifiers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Types } from "mongoose";
 import { Outbox, Segment, SegmentRegistration, Submission, SubmissionForm, Team } from "@/server/models";
@@ -85,7 +86,7 @@ describe("participant submissions", () => {
     const id = await saveDraft(a.participant._id, { segment: "hack", answers: { project_name: "Rover" } }, ref(a.userId));
     expect(await saveDraft(b.participant._id, { segment: "hack", answers: { project_name: "Rover 2" } }, ref(b.userId))).toEqual(id);
     let sub = (await Submission.findById(id).lean())!;
-    expect(sub).toMatchObject({ submissionReference: "SWE-SUB-0001", ownerType: "team", title: "Rover 2", status: "draft" });
+    expect(sub).toMatchObject({ submissionReference: formatReference("submission", 1), ownerType: "team", title: "Rover 2", status: "draft" });
     expect(sub.versions).toHaveLength(1);
     await expect(saveDraft(a.participant._id, { segment: "hack", answers: { evil: "x" } }, ref(a.userId))).rejects.toMatchObject({ status: 422 });
 
