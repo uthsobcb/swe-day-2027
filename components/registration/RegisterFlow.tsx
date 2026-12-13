@@ -194,6 +194,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                         <span className="mono-label block opacity-70">{categoryLabel(s.category)}</span>
                         <span className="font-display block leading-tight font-bold">{s.name}</span>
                         <span className="mt-1 flex items-center gap-1 text-xs opacity-80">{team ? <><Users className="size-3" /> Team-based · team formed in portal</> : (s.details.participation ?? "Format: to be announced")}</span>
+                        {feeCfg && <span className="mt-1 block text-xs font-bold">+৳{feeCfg.perSegment}{feeCfg.chargedOnApproval.includes(s.slug) ? " if your team is selected" : ""}</span>}
                       </span>
                       <span className={cn("absolute top-2 right-2 grid size-6 place-items-center rounded-full border-2 border-current", on && "bg-ink text-paper")}>{on && <Check className="size-3.5" />}</span>
                     </label>
@@ -201,6 +202,15 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                 })}
               </div>
               <Err id="segments-err" msg={errors.segments?.message} />
+              <div aria-live="polite" className="mt-5 flex flex-wrap items-baseline justify-between gap-2 rounded-2xl border-[2.5px] border-ink bg-yellow p-4">
+                <span className="mono-label">Registration fee</span>
+                {fees ? (
+                  <span className="text-right">
+                    <span className="font-display text-2xl font-bold">৳{fees.total}</span>
+                    <span className="block text-sm text-ink/70">৳{fees.base} registration ({v.category.toLowerCase()}){fees.charged > 0 && <> + ৳{fees.per} × {fees.charged} segment{fees.charged === 1 ? "" : "s"}</>}{fees.later.length > 0 && <>. {fees.later.map((x) => getSegment(x)?.name).join(", ")}: +৳{fees.per} only if your team is selected</>}</span>
+                  </span>
+                ) : <span className="font-display text-xl font-bold">Not announced yet</span>}
+              </div>
             </>
           )}
 
@@ -217,11 +227,6 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                     <option value="">Prefer not to say</option>
                     {["XS", "S", "M", "L", "XL", "XXL"].map((s) => <option key={s}>{s}</option>)}
                   </select>
-                </div>
-                <Field label="Dietary preferences" name="dietary" register={register} errors={errors} optional placeholder="e.g. vegetarian, allergies" />
-                <div className="md:col-span-2">
-                  <label htmlFor="accessibility" className="mono-label mb-1.5 block">Accessibility requirements <span className="text-ink/50">· optional</span></label>
-                  <textarea id="accessibility" rows={3} {...register("accessibility")} className="w-full rounded-2xl border-[2.5px] border-ink bg-paper p-4" placeholder="Anything that helps us make the day work for you" />
                 </div>
               </div>
             </div>
