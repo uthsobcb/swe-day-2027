@@ -17,6 +17,13 @@ export const LIMITS = {
   paymentEvidence: { name: "payment-evidence", max: 10, windowSec: 60 * 60 },
   /** Invitations look people up by email, so they are capped per account. */
   teamInvite: { name: "team-invite", max: 30, windowSec: 60 * 60 },
+  /** Per staff account. One scan a second for 15 minutes is far above a real gate's pace. */
+  qrScan: { name: "qr-scan", max: 900, windowSec: 15 * 60 },
+  /** Manual lookups by name or reference, per staff account. */
+  checkInSearch: { name: "checkin-search", max: 150, windowSec: 15 * 60 },
+  submissionFinalize: { name: "submission-final", max: 20, windowSec: 60 * 60 },
+  /** Public certificate verification, per IP. */
+  certificateVerify: { name: "cert-verify", max: 60, windowSec: 15 * 60 },
 } satisfies Record<string, Limit>;
 
 /**
