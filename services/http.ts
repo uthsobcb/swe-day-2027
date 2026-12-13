@@ -8,11 +8,12 @@
  */
 import { signIn, signOut } from "next-auth/react";
 import type {
-  AccountStatus, AuditLog, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
-  Role, ScheduleActivity, SegmentAdmin, SegmentRegistration, Ticket, TicketStatus, User,
+  AccountStatus, AnswerValue, AuditLog, CheckIn, Participant, ParticipantCategory, Payment, PaymentStatus, Permission, Registration, RegistrationStatus,
+  Role, ScheduleActivity, SegmentAdmin, SegmentRegistration, Submission, SubmissionField, SubmissionForm, SubmissionStatus, TeamInvitation, TeamStatus,
+  Ticket, TicketStatus, User,
 } from "@/types/platform";
 import type { Accent, SegmentCategory, VenueId, ScheduleCategory } from "@/types";
-import type { AdminAnalytics, EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session } from "./contracts";
+import type { AdminAnalytics, EventService, ParticipantDetail, ParticipantSegment, RegistrationRow, SegmentView, Session, SubmissionRow, TeamView } from "./contracts";
 import { ServiceError, type ServiceErrorCode } from "./errors";
 import { segments as configSegments } from "@/config/segments";
 import { bumpData, useSessionStore } from "@/stores/session-store";
@@ -23,7 +24,7 @@ const CODES: Record<number, ServiceErrorCode> = { 400: "validation", 401: "unaut
 
 type Envelope<T> = { success: true; data: T; meta: { requestId: string; total?: number; totalPages?: number } } | { success: false; error: { code: string; message: string; details?: { path?: string; message: string }[] } };
 
-async function call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<{ data: T; meta: Extract<Envelope<T>, { success: true }>["meta"] }> {
+async function call<T>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<{ data: T; meta: Extract<Envelope<T>, { success: true }>["meta"] }> {
   let res: Response;
   try {
     res = await fetch(`/api/v1${path}`, {
@@ -48,6 +49,18 @@ async function call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string
 const get = async <T,>(path: string) => (await call<T>("GET", path)).data;
 const post = async <T,>(path: string, body: unknown = {}) => (await call<T>("POST", path, body)).data;
 const patch = async <T,>(path: string, body: unknown) => (await call<T>("PATCH", path, body)).data;
+const put = async <T,>(path: string, body: unknown) => (await call<T>("PUT", path, body)).data;
+const del = async <T,>(path: string) => (await call<T>("DELETE", path)).data;
+
+/** Every page of an admin list (the admin tables filter client-side). */
+async function allPages<T>(path: string) {
+  const rows: T[] = [];
+  for (let page = 1; ; page++) {
+    const { data, meta } = await call<T[]>("GET", `${path}${path.includes("?") ? "&" : "?"}page=${page}&pageSize=100`);
+    rows.push(...data);
+    if (page >= (meta.totalPages ?? 1)) return rows;
+  }
+}
 
 const notYet = (what: string) => () => Promise.reject(new ServiceError("unavailable", `${what} isn't connected to the live system yet.`));
 
@@ -66,7 +79,7 @@ type BRegistration = {
   statusHistory?: { at: string; by: string; from?: string; to: string; reason?: string }[];
 };
 type BSegment = {
-  id: string; slug: string; name: string; shortName: string; description: string; category: string; accentColor: string; accentColor2: string | null; workflow: string;
+  id: string; slug: string; name: string; shortName: string; description: string; category: string; accentColor: string; accentColor2: string | null; workflow: string; participationType: string | null;
   team: { required: boolean | null; maximumSize: number | null }; registration: { state: string; closesAt: string | null; capacity: number | null };
   submissions: { state: string; closesAt: string | null }; venues: string[]; externalUrl: string | null; lifecycleStatus: string;
 };
@@ -128,7 +141,7 @@ function toSegmentView(s: BSegment): SegmentView {
     admin: {
       slug: s.slug, published: true, archived: s.lifecycleStatus === "archived", registration: WINDOW[s.registration.state] ?? "not_open", submissions: WINDOW[s.submissions.state] ?? "not_open",
       capacity: s.registration.capacity, registrationDeadline: s.registration.closesAt, submissionDeadline: s.submissions.closesAt, coordinatorIds: [], judgeIds: [],
-      venueIds: s.venues as VenueId[], workflow: s.workflow as SegmentAdmin["workflow"], teamBased: !!s.team.required, teamMax: s.team.maximumSize, externalUrl: s.externalUrl,
+      venueIds: s.venues as VenueId[], workflow: s.workflow as SegmentAdmin["workflow"], teamBased: !!s.team.required || s.participationType === "team" || s.participationType === "both", teamMax: s.team.maximumSize, externalUrl: s.externalUrl,
     },
   };
 }
@@ -194,6 +207,66 @@ const personToParticipant = (p: BPerson): Participant => ({
 // ponytail: per-tab memory of the last scan. confirm re-sends the scanned input so the server revalidates it.
 const scannedInput = new Map<string, string>();
 const scannedSegments = new Map<string, string[]>();
+
+/* ───────── teams & submissions ───────── */
+
+type BSubmission = {
+  id: string; submissionReference: string; ownerType: "team" | "individual"; teamId: string | null; participantId: string | null; title: string; formVersion: number;
+  answers: Record<string, AnswerValue>; status: string; createdAt: string; updatedAt: string; submittedAt: string | null;
+  versions: { version: number; kind: "draft" | "submitted"; savedAt: string; by: string; answers: Record<string, AnswerValue> }[];
+  statusHistory: BHistory[]; internalNotes?: { at: string; by: string; text: string }[];
+};
+type BTeam = {
+  id: string; teamReference: string; name: string; description: string; segment: string; leaderId: string; joinCode: string | null; status: string; createdAt: string;
+  statusHistory: BHistory[]; members: { participantId: string; role: "leader" | "member"; joinedAt: string; name: string; participantReference: string }[];
+  invitations: BInvitation[]; submission: BSubmission | null;
+};
+type BInvitation = { id: string; teamId?: string; participantId: string; invitedBy: string; status: TeamInvitation["status"]; createdAt: string; name?: string };
+type BForm = { id: string; segment: string; version: number; status?: "draft" | "published"; fields: SubmissionField[]; updatedAt?: string; publishedAt?: string; publishedVersions?: { version: number; publishedAt: string; fields: SubmissionField[] }[] };
+
+const SUB_STATUS: Record<string, SubmissionStatus> = { underReview: "under_review", changesRequested: "changes_requested" };
+const SUB_STATUS_API: Partial<Record<SubmissionStatus, string>> = { under_review: "underReview", changes_requested: "changesRequested", accepted: "accepted", rejected: "rejected" };
+const TEAM_STATUS = (s: string) => (s === "correctionRequested" ? "correction_requested" : s) as TeamStatus;
+
+const toSubmission = (s: BSubmission, segmentSlug: string): Submission => ({
+  id: s.id, ref: s.submissionReference, segmentSlug, formVersion: s.formVersion, ownerType: s.ownerType, teamId: s.teamId ?? undefined, participantId: s.participantId ?? undefined,
+  title: s.title, answers: s.answers, status: SUB_STATUS[s.status] ?? (s.status as SubmissionStatus), createdAt: s.createdAt, updatedAt: s.updatedAt, submittedAt: s.submittedAt ?? undefined,
+  versions: s.versions, history: toHistory(s.statusHistory).map((h) => ({ ...h, to: SUB_STATUS[h.to] ?? h.to, from: h.from && (SUB_STATUS[h.from] ?? h.from) })),
+  internalNotes: (s.internalNotes ?? []).map((n, i) => ({ id: `${s.id}-${i}`, ...n })),
+});
+
+const toInvitation = (i: BInvitation, teamId: string): TeamInvitation => ({ id: i.id, teamId: i.teamId ?? teamId, participantId: i.participantId, invitedBy: i.invitedBy, status: i.status, at: i.createdAt });
+
+async function segmentViews() {
+  return new Map((await get<BSegment[]>("/segments")).map((s) => [s.slug, toSegmentView(s)]));
+}
+
+function toTeamView(t: BTeam, segs: Map<string, SegmentView>): TeamView {
+  return {
+    id: t.id, ref: t.teamReference, name: t.name, segmentSlug: t.segment, description: t.description, leaderId: t.leaderId, code: t.joinCode ?? "", status: TEAM_STATUS(t.status),
+    createdAt: t.createdAt, history: toHistory(t.statusHistory).map((h) => ({ ...h, to: TEAM_STATUS(h.to), from: h.from && TEAM_STATUS(h.from) })),
+    members: t.members.map((m) => ({ teamId: t.id, participantId: m.participantId, role: m.role, joinedAt: m.joinedAt, name: m.name, ref: m.participantReference })),
+    invitations: t.invitations.map((i) => ({ ...toInvitation(i, t.id), name: i.name ?? "" })),
+    segment: segs.get(t.segment) ?? ({ slug: t.segment, name: t.segment, short: t.segment } as SegmentView),
+    submission: t.submission ? toSubmission(t.submission, t.segment) : null,
+  };
+}
+
+const toForm = (f: BForm): SubmissionForm => ({
+  id: f.id, segmentSlug: f.segment, version: f.version, status: f.status ?? "published", fields: f.fields, updatedAt: f.updatedAt ?? f.publishedAt ?? "",
+  publishedVersions: f.publishedVersions ?? [{ version: f.version, publishedAt: f.publishedAt ?? "", fields: f.fields }],
+});
+
+type BMySubmission = { segment: string; ownerType: "team" | "individual"; teamId: string | null; registeredAt: string; open: boolean; deadline: string | null; submission: BSubmission | null };
+
+/** A segment with a published form but nothing saved yet shows as "not started", as the demo does. */
+function mySubmission(r: BMySubmission, participantId: string): Submission {
+  if (r.submission) return toSubmission(r.submission, r.segment);
+  return {
+    id: `new:${r.segment}`, ref: "—", segmentSlug: r.segment, formVersion: 0, ownerType: r.ownerType, teamId: r.teamId ?? undefined, participantId: r.teamId ? undefined : participantId,
+    title: "", answers: {}, status: !r.open && r.deadline && new Date(r.deadline) <= new Date() ? "closed" : "not_started", createdAt: r.registeredAt, updatedAt: r.registeredAt, versions: [], history: [], internalNotes: [],
+  };
+}
 
 /* ───────── session ───────── */
 
@@ -331,16 +404,19 @@ const implemented: Partial<EventService> = {
         registration: { id: "", participantId, segmentSlug: s.slug, status: "approved", at: "", rulesAcknowledged: false },
       }));
     }
-    const [mine, all, sched] = await Promise.all([get<BSegmentReg[]>("/participants/me/segments"), get<BSegment[]>("/segments"), get<BSchedule[]>("/public/schedule")]);
+    const [mine, all, sched, teams, subs] = await Promise.all([
+      get<BSegmentReg[]>("/participants/me/segments"), get<BSegment[]>("/segments"), get<BSchedule[]>("/public/schedule"),
+      get<{ teams: BTeam[] }>("/teams"), get<BMySubmission[]>("/submissions"),
+    ]);
     const bySlug = new Map(all.map((s) => [s.slug, s]));
+    const views = new Map(all.map((s) => [s.slug, toSegmentView(s)]));
     return mine
       .filter((sr) => sr.status !== "withdrawn" && sr.segment && bySlug.has(sr.segment.slug))
       .map((sr): ParticipantSegment => ({
         ...toSegmentView(bySlug.get(sr.segment!.slug)!),
         registration: toSegmentRegistration(sr, participantId),
-        // Teams and submissions arrive in phase 4; until then none can exist.
-        team: null,
-        submission: null,
+        team: ((t) => (t ? toTeamView(t, views) : null))(teams.teams.find((t) => t.segment === sr.segment!.slug)),
+        submission: ((r) => (r?.submission ? toSubmission(r.submission, r.segment) : null))(subs.find((r) => r.segment === sr.segment!.slug)),
         schedule: sched.filter((a) => a.segments.includes(sr.segment!.slug)).map(toActivity),
       }));
   },
@@ -349,6 +425,63 @@ const implemented: Partial<EventService> = {
     return toSegmentRegistration({ id: sr._id, status: sr.status, registeredAt: sr.registeredAt, rulesAcknowledgedAt: sr.rulesAcknowledgedAt, segment: { slug } }, participantId);
   },
   withdrawFromSegment: (_pid, slug) => post(`/segments/${encodeURIComponent(slug)}/withdraw`).then(() => undefined),
+  acknowledgeRules: (_pid, slug) => post(`/segments/${encodeURIComponent(slug)}/acknowledge-rules`).then(() => undefined),
+
+  /* teams */
+  async getTeamsForParticipant() {
+    const [mine, segs] = await Promise.all([get<{ teams: BTeam[]; invitations: (BInvitation & { teamId: string; team: BTeam })[] }>("/teams"), segmentViews()]);
+    return {
+      teams: mine.teams.map((t) => toTeamView(t, segs)),
+      invitations: mine.invitations.map((i) => ({ ...toInvitation(i, i.teamId), team: toTeamView(i.team, segs) })),
+    };
+  },
+  async getTeam(id) {
+    const [t, segs] = await Promise.all([get<BTeam>(`/teams/${id}`), segmentViews()]);
+    return toTeamView(t, segs);
+  },
+  async previewTeamByCode(code) {
+    const [t, segs] = await Promise.all([get<BTeam>(`/teams/preview?code=${encodeURIComponent(code.trim())}`), segmentViews()]);
+    return toTeamView(t, segs);
+  },
+  async createTeam({ segmentSlug, name, description }) {
+    const [t, segs] = await Promise.all([post<BTeam>("/teams", { segment: segmentSlug, name: name.trim(), description: description.trim() }), segmentViews()]);
+    return toTeamView(t, segs);
+  },
+  async inviteTeamMember(teamId, query) {
+    return toInvitation(await post<BInvitation>(`/teams/${teamId}/invitations`, { query: query.trim() }), teamId);
+  },
+  respondToInvitation: (id, accept) => post(`/teams/invitations/${id}/respond`, { accept }).then(() => undefined),
+  async joinTeamByCode(code) {
+    const [t, segs] = await Promise.all([post<BTeam>("/teams/join", { code: code.trim() }), segmentViews()]);
+    return toTeamView(t, segs);
+  },
+  removeTeamMember: (teamId, pid) => del(`/teams/${teamId}/members/${pid}`).then(() => undefined),
+  leaveTeam: (teamId) => post(`/teams/${teamId}/leave`).then(() => undefined),
+  transferLeadership: (teamId, pid) => post(`/teams/${teamId}/transfer`, { participantId: pid }).then(() => undefined),
+  renameTeam: (teamId, name) => patch(`/teams/${teamId}`, { name: name.trim() }).then(() => undefined),
+  disbandTeam: (teamId) => post(`/teams/${teamId}/disband`).then(() => undefined),
+
+  /* submissions */
+  async getSubmissionForm(slug, opts) {
+    const f = await get<BForm | null>(opts?.draft ? `/admin/forms/${encodeURIComponent(slug)}` : `/submissions/forms/${encodeURIComponent(slug)}`);
+    return f && toForm(f);
+  },
+  async getSubmissionsForParticipant(participantId) {
+    const [rows, segs] = await Promise.all([get<BMySubmission[]>("/submissions"), segmentViews()]);
+    return rows.filter((r) => segs.has(r.segment)).map((r) => ({ ...mySubmission(r, participantId), segment: segs.get(r.segment)!, deadline: r.deadline, open: r.open }));
+  },
+  async getSubmission(id) {
+    const [s, segs] = await Promise.all([get<BSubmission & { segmentId: string }>(`/submissions/${id}`), get<BSegment[]>("/segments")]);
+    return toSubmission(s, segs.find((x) => x.id === s.segmentId)?.slug ?? "");
+  },
+  async saveSubmissionDraft({ segmentSlug, answers, title }) {
+    return toSubmission(await post<BSubmission>("/submissions/draft", { segment: segmentSlug, answers, ...(title?.trim() ? { title: title.trim() } : {}) }), segmentSlug);
+  },
+  async submitProject(id) {
+    const s = await post<BSubmission & { segmentId: string }>(`/submissions/${id}/submit`);
+    const segs = await get<BSegment[]>("/segments");
+    return toSubmission(s, segs.find((x) => x.id === s.segmentId)?.slug ?? "");
+  },
 
   /* tickets */
   async getParticipantTicket(participantId) {
@@ -430,8 +563,6 @@ const implemented: Partial<EventService> = {
   getFavorites: async () => [],
   getParticipantResults: async () => [],
   getCertificates: async () => [],
-  getTeamsForParticipant: async () => ({ teams: [], invitations: [] }),
-  getSubmissionsForParticipant: async () => [],
 
   /* admin: dashboard */
   async getAdminAnalytics() {
@@ -505,6 +636,33 @@ const implemented: Partial<EventService> = {
   async setRegistrationStatus(id, status, reason) {
     await post(`/admin/registrations/${id}/${actionPath(status)}`, reason ? { reason } : {});
   },
+  /* admin: forms, teams & submissions */
+  async saveFormDraft(slug, fields) {
+    return toForm(await put<BForm>(`/admin/forms/${encodeURIComponent(slug)}`, { fields }));
+  },
+  async publishForm(slug) {
+    return toForm(await post<BForm>(`/admin/forms/${encodeURIComponent(slug)}/publish`));
+  },
+  async listTeamsAdmin() {
+    const [rows, segs] = await Promise.all([allPages<BTeam>("/admin/teams?sort=-createdAt"), segmentViews()]);
+    return rows.map((t) => toTeamView(t, segs));
+  },
+  async setTeamStatus(id, status, reason) {
+    if (status === "disbanded") throw new ServiceError("validation", "Only the team leader can disband a team.");
+    await post(`/admin/teams/${id}/status`, { status: status === "correction_requested" ? "correctionRequested" : status, reason: reason ?? null });
+  },
+  async listSubmissionsAdmin() {
+    type Row = BSubmission & { segment: string; segmentName: string; ownerName: string };
+    // Judge assignment and evaluations arrive with judging (phase 6).
+    return (await allPages<Row>("/admin/submissions?sort=-updatedAt")).map((r): SubmissionRow => ({ ...toSubmission(r, r.segment), segmentName: r.segmentName, ownerName: r.ownerName, judges: [], evaluated: 0 }));
+  },
+  async setSubmissionStatus(id, status, reason) {
+    const api = SUB_STATUS_API[status];
+    if (!api) throw new ServiceError("validation", "That status is set by the participants or by judging, not by hand.");
+    await post(`/admin/submissions/${id}/status`, { status: api, reason: reason ?? null });
+  },
+  addSubmissionNote: (id, text) => post(`/admin/submissions/${id}/notes`, { text }).then(() => undefined),
+
   async setRegistrationStatusBulk(ids, status, reason) {
     const out = await post<{ succeeded: number; failed: number; results: { ok: boolean; error?: { message: string } }[] }>("/admin/registrations/bulk-action", { ids, action: actionName(status), ...(reason ? { reason } : {}) });
     if (out.failed) {
@@ -524,9 +682,7 @@ const actionPath = (s: RegistrationStatus) => ({ approve: "approve", reject: "re
 
 const LATER: Record<string, string> = {
   setPaymentStatus: "Payments", listPayments: "Payments",
-  getTeamsForParticipant: "Teams", getTeam: "Teams", previewTeamByCode: "Teams", createTeam: "Teams", inviteTeamMember: "Teams", respondToInvitation: "Teams", joinTeamByCode: "Teams",
-  removeTeamMember: "Teams", leaveTeam: "Teams", transferLeadership: "Teams", renameTeam: "Teams", disbandTeam: "Teams", acknowledgeRules: "Rule acknowledgement",
-  getSubmissionForm: "Submissions", getSubmissionsForParticipant: "Submissions", getSubmission: "Submissions", saveSubmissionDraft: "Submissions", submitProject: "Submissions",
+  flagTeam: "Team flags", assignJudges: "Judging",
   getNotifications: "Notifications", markNotificationsRead: "Notifications", getAnnouncementsFor: "Announcements", getFavorites: "Schedule favourites", toggleFavorite: "Schedule favourites",
   getParticipantResults: "Results", getCertificates: "Certificates",
 };
