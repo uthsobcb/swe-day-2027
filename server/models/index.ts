@@ -21,3 +21,4 @@ export { Team } from "./team.model";
 export { TeamInvitation } from "./team-invitation.model";
 export { SubmissionForm } from "./submission-form.model";
 export { Submission } from "./submission.model";
+export { Payment } from "./payment.model";

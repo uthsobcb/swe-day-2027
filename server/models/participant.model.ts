@@ -21,6 +21,8 @@ const schema = new Schema(
     tShirtSize: { type: String, enum: [...TSHIRT_SIZES, null], default: null },
     dietaryPreference: { type: String, maxlength: 200, default: "" },
     accessibilityRequirements: { type: String, maxlength: 500, default: "" },
+    /** Staff-only notes, never returned to the participant (excluded unless selected). Capped at 200. */
+    staffNotes: { type: [{ at: Date, by: { type: Schema.Types.ObjectId, ref: "User" }, text: { type: String, maxlength: 1000 }, _id: false }], default: [], select: false },
     profileStatus: { type: String, enum: ["incomplete", "complete", "verified", "correctionRequested"], default: "complete" },
   },
   base,
