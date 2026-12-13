@@ -109,7 +109,7 @@ describe("payments", () => {
   beforeEach(async () => {
     await resetDb();
     // A fictional fee for this test only; real fees are configured by organizers.
-    eventId = (await seedEvent({ paymentRequired: true, manualApprovalRequired: false, emailVerificationRequired: false, feeConfiguration: { currency: "BDT", byCategory: { student: 20_000 } } }))._id;
+    eventId = (await seedEvent({ paymentRequired: true, manualApprovalRequired: false, emailVerificationRequired: false, paymentAccounts: [{ key: "bank", provider: "Bank transfer", accountType: "bank", accountNumber: "0000-TEST-01" }, { key: "bank2", provider: "Bank", accountType: "bank", accountNumber: "0000-TEST-02" }, { key: "wallet", provider: "Mobile wallet", accountType: "personal", accountNumber: "0000-TEST-03" }], feeConfiguration: { currency: "BDT", byCategory: { student: 20_000 } } }))._id;
   });
   const finance = () => actor(undefined, [{ role: "financeManager" }]);
 

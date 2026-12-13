@@ -1,3 +1,4 @@
+import { evidenceSchema } from "@/server/modules/payment/payment.schemas";
 import { z } from "zod";
 import { TSHIRT_SIZES } from "@/server/models/participant.model";
 
@@ -30,7 +31,10 @@ export const registerSchema = z.strictObject({
   participant: participantProfile.optional(),
   /** Segment slugs. When given (requires `participant`), the event registration is created and submitted too. */
   segments: z.array(z.string().regex(/^[a-z0-9-]{2,60}$/)).max(20).optional(),
-}).refine((v) => !v.segments || v.participant, { path: ["segments"], message: "A participant profile is required to register for segments" });
+  /** Optional: a transfer already made, recorded for finance staff to verify. Never marks anything paid. */
+  payment: evidenceSchema.optional(),
+}).refine((v) => !v.segments || v.participant, { path: ["segments"], message: "A participant profile is required to register for segments" })
+  .refine((v) => !v.payment || v.segments, { path: ["payment"], message: "Payment details need a registration" });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const tokenSchema = z.strictObject({ token });

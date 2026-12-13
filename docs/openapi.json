@@ -1547,6 +1547,125 @@
         }
       }
     },
+    "/api/v1/admin/payment-accounts": {
+      "get": {
+        "operationId": "getAdminPaymentAccounts",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Accounts participants send fees to (bKash, Nagad, bank…), active or not.",
+        "description": "Accounts participants send fees to (bKash, Nagad, bank…), active or not. Requires payment.verify.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Ok"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putAdminPaymentAccounts",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Accounts participants send fees to (bKash, Nagad, bank…), active or not.",
+        "description": "Accounts participants send fees to (bKash, Nagad, bank…), active or not. Requires payment.verify. */ export const GET = route(async (c) => paymentAccountsAdmin(await c.actor())); /** Replaces the whole list and the \"collect fees\" switch. Only active accounts are shown to participants. Requires payment.verify.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Ok"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "paymentRequired": {
+                    "type": "boolean"
+                  },
+                  "accounts": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9-]{1,40}$"
+                        },
+                        "provider": {
+                          "type": "string",
+                          "minLength": 2,
+                          "maxLength": 30
+                        },
+                        "accountType": {
+                          "type": "string",
+                          "enum": [
+                            "personal",
+                            "merchant",
+                            "agent",
+                            "bank"
+                          ]
+                        },
+                        "accountNumber": {
+                          "type": "string",
+                          "pattern": "^[0-9A-Za-z +-]{5,40}$"
+                        },
+                        "accountName": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 80
+                        },
+                        "instructions": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "active": {
+                          "default": true,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "provider",
+                        "accountType",
+                        "accountNumber"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "paymentRequired",
+                  "accounts"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/payments/{id}/{action}": {
       "post": {
         "operationId": "postAdminPaymentsIdAction",
@@ -4489,6 +4608,25 @@
                       "type": "string",
                       "pattern": "^[a-z0-9-]{2,60}$"
                     }
+                  },
+                  "payment": {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 40
+                      },
+                      "transactionId": {
+                        "type": "string",
+                        "pattern": "^[A-Z0-9-]{6,40}$"
+                      }
+                    },
+                    "required": [
+                      "method",
+                      "transactionId"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -5814,6 +5952,26 @@
         ],
         "summary": "Public event details (no unconfirmed facts).",
         "description": "Public event details (no unconfirmed facts).",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Ok"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/public/payment-options": {
+      "get": {
+        "operationId": "getPublicPaymentOptions",
+        "tags": [
+          "public"
+        ],
+        "summary": "Whether a fee is collected and the active accounts to pay into.",
+        "description": "Whether a fee is collected and the active accounts to pay into. Shown during registration and in the portal.",
         "security": [],
         "parameters": [],
         "responses": {

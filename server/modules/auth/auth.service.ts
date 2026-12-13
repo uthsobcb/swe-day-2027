@@ -15,6 +15,7 @@ import { nextReference } from "@/server/utils/identifiers";
 import type { ParticipantProfileInput, RegisterInput } from "./auth.schemas";
 import { createRegistration, tryAutoConfirm } from "@/server/modules/registration/registration.service";
 import { Registration } from "@/server/models/registration.model";
+import { evidenceForRegistration } from "@/server/modules/payment/payment.service";
 
 const TTL: Record<TokenPurpose, number> = {
   emailVerification: 24 * 60 * 60_000,
@@ -91,6 +92,7 @@ export async function registerAccount(input: RegisterInput, requestId: string) {
       if (input.segments) {
         const reg = await createRegistration({ participantId: participant._id, segmentSlugs: input.segments, submit: true }, { userId: String(user._id), role: "participant", requestId }, session);
         registrationReference = reg.registrationReference;
+        if (input.payment) await evidenceForRegistration(reg._id, input.payment, String(user._id), requestId, session);
       }
     }
     // Without a password, the verification link doubles as "set your password".

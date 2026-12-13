@@ -9,7 +9,9 @@ import { currentEvent } from "@/server/modules/event/event.service";
 import { tryAutoConfirm } from "@/server/modules/registration/registration.service";
 import type { Actor } from "@/server/security/authentication";
 import { requirePermission } from "@/server/security/authorization";
-import { conflict, forbidden, notFound } from "@/server/utils/errors";
+import { conflict, forbidden, invalid, notFound } from "@/server/utils/errors";
+import { EventSettings } from "@/server/models/event-settings.model";
+import type { PaymentAccountInput } from "./payment.schemas";
 import { escapeRegex, pagination } from "@/server/utils/pagination";
 import { notify } from "@/server/modules/notification/notification.service";
 
@@ -33,31 +35,76 @@ export async function myPayments(participantId: Types.ObjectId) {
   return (await Payment.find({ participantId }).sort({ createdAt: -1 }).lean()).map(paymentDto);
 }
 
+/* ───────── where to pay ───────── */
+
+type Account = { key: string; provider: string; accountType: string; accountNumber: string; accountName: string; instructions: string; active: boolean };
+const accountsOf = (ev: { paymentAccounts?: unknown }) => ((ev.paymentAccounts ?? []) as Account[]).map(({ key, provider, accountType, accountNumber, accountName, instructions, active }) => ({ key, provider, accountType, accountNumber, accountName, instructions, active }));
+
+/** Public: whether a fee is collected, and the active accounts to send it to. */
+export async function paymentOptions() {
+  const ev = await currentEvent();
+  return { paymentRequired: !!ev.paymentRequired, currency: (ev.feeConfiguration as { currency?: string })?.currency ?? "BDT", accounts: accountsOf(ev).filter((a) => a.active).map(({ key, provider, accountType, accountNumber, accountName, instructions }) => ({ key, provider, accountType, accountNumber, accountName, instructions })) };
+}
+
+export async function paymentAccountsAdmin(actor: Actor | null) {
+  requirePermission(actor, "payment.verify");
+  const ev = await currentEvent();
+  return { paymentRequired: !!ev.paymentRequired, accounts: accountsOf(ev) };
+}
+
+/** Replaces the list of payment accounts (finance staff and event admins). Audited with before and after. */
+export async function savePaymentAccounts(actorOrNull: Actor | null, { paymentRequired, accounts }: { paymentRequired: boolean; accounts: PaymentAccountInput[] }, requestId: string) {
+  const actor = requirePermission(actorOrNull, "payment.verify");
+  return withTransaction(async (session) => {
+    const ev = await currentEvent(session);
+    if (paymentRequired && !accounts.some((a) => a.active)) throw conflict("Add at least one active payment number before collecting fees.");
+    await EventSettings.updateOne({ _id: ev._id }, { $set: { paymentRequired, paymentAccounts: accounts } }, { session });
+    await audit({ actorId: actor.userId, actorRole: actor.primaryRole, action: "payment.accounts", resourceType: "EventSettings", resourceId: String(ev._id), previousState: { paymentRequired: !!ev.paymentRequired, accounts: accountsOf(ev) }, newState: { paymentRequired, accounts }, requestId }, session);
+    return { paymentRequired, accounts };
+  });
+}
+
 /**
- * The participant reports how they paid. That only queues the payment for finance staff:
- * nothing here marks it paid. Reporting also stops the unpaid seat hold from expiring meanwhile.
+ * Records how the participant paid. That only queues the payment for finance staff: nothing here marks it
+ * paid. The method must be one of the active accounts. Reporting also stops the unpaid seat hold from expiring.
  */
+export async function recordEvidence(p: PaymentDoc, input: { method: string; transactionId: string }, actorUserId: string, requestId: string, session: ClientSession) {
+  if (p.status !== "pending" && p.status !== "rejected") throw conflict(`This payment is already ${p.status}.`);
+  const ev = await currentEvent(session);
+  const active = accountsOf(ev).filter((a) => a.active);
+  if (!active.length) throw conflict("Payment numbers haven't been published yet. Please pay later from your portal.");
+  const account = active.find((a) => a.provider.toLowerCase() === input.method.trim().toLowerCase());
+  if (!account) throw invalid("Choose one of the listed payment methods.", [{ path: "payment.method", message: "not an accepted method" }]);
+  const now = new Date();
+  const r = await Payment.updateOne(
+    { _id: p._id, status: p.status },
+    {
+      $set: { method: account.provider, providerTransactionId: input.transactionId, status: "pending", rejectionReason: null },
+      ...(p.status === "rejected" ? { $push: { statusHistory: { at: now, by: actorUserId, from: "rejected", to: "pending", reason: "Payment details resubmitted" } } } : {}),
+    },
+    { session },
+  ).catch((e: { code?: number }) => {
+    // One transfer can't pay for two registrations.
+    throw e.code === 11000 ? conflict("This transaction ID was already used for another payment.", [{ path: "payment.transactionId", message: "already used" }]) : e;
+  });
+  if (!r.modifiedCount) throw conflict("The payment changed. Reload and try again.");
+  await Registration.updateOne({ _id: p.registrationId, registrationStatus: "pending" }, { $set: { paymentStatus: "pending", reservationExpiresAt: null } }, { session });
+  await audit({ actorId: actorUserId, actorRole: "participant", action: "payment.evidence", resourceType: "Payment", resourceId: String(p._id), newState: { method: account.provider, transactionId: input.transactionId }, requestId }, session);
+}
+
 export async function submitEvidence(participantId: Types.ObjectId, id: string, input: { method: string; transactionId: string }, actorUserId: string, requestId: string) {
   await withTransaction(async (session) => {
     const p = await loadPayment(id, session);
     if (!p || !p.participantId.equals(participantId)) throw notFound("Payment");
-    if (p.status !== "pending" && p.status !== "rejected") throw conflict(`This payment is already ${p.status}.`);
-    const now = new Date();
-    const r = await Payment.updateOne(
-      { _id: p._id, status: p.status },
-      {
-        $set: { method: input.method, providerTransactionId: input.transactionId, status: "pending", rejectionReason: null },
-        ...(p.status === "rejected" ? { $push: { statusHistory: { at: now, by: actorUserId, from: "rejected", to: "pending", reason: "Payment details resubmitted" } } } : {}),
-      },
-      { session },
-    ).catch((e: { code?: number }) => {
-      // One transfer can't pay for two registrations.
-      throw e.code === 11000 ? conflict("This transaction ID was already used for another payment.") : e;
-    });
-    if (!r.modifiedCount) throw conflict("The payment changed. Reload and try again.");
-    await Registration.updateOne({ _id: p.registrationId, registrationStatus: "pending" }, { $set: { paymentStatus: "pending", reservationExpiresAt: null } }, { session });
-    await audit({ actorId: actorUserId, actorRole: "participant", action: "payment.evidence", resourceType: "Payment", resourceId: id, newState: { method: input.method, transactionId: input.transactionId }, requestId }, session);
+    await recordEvidence(p, input, actorUserId, requestId, session);
   });
+}
+
+/** During registration: attaches the reported transfer to the payment the registration just created. */
+export async function evidenceForRegistration(registrationId: Types.ObjectId, input: { method: string; transactionId: string }, actorUserId: string, requestId: string, session: ClientSession) {
+  const p = await Payment.findOne({ registrationId }).session(session).lean();
+  if (!p) throw invalid("No payment is due for this registration.", [{ path: "payment", message: "nothing to pay" }]);
+  await recordEvidence(p, input, actorUserId, requestId, session);
 }
 
 /* ───────── staff ───────── */

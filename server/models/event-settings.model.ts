@@ -28,7 +28,20 @@ const schema = new Schema(
     /** { currency, byCategory: { [category]: amountMinorUnits } } – validated by the settings API. */
     feeConfiguration: { type: Schema.Types.Mixed, default: () => ({ currency: "BDT", byCategory: {} }) },
     paymentRequired: { type: Boolean, default: false },
-    paymentMethods: { type: [String], default: [] },
+    /** Where participants send money (manual verification). Set by finance staff; only active ones are shown. */
+    paymentAccounts: {
+      type: [{
+        key: { type: String, required: true, maxlength: 40 },
+        provider: { type: String, required: true, maxlength: 30 },
+        accountType: { type: String, enum: ["personal", "merchant", "agent", "bank"], required: true },
+        accountNumber: { type: String, required: true, maxlength: 40 },
+        accountName: { type: String, default: "", maxlength: 80 },
+        instructions: { type: String, default: "", maxlength: 500 },
+        active: { type: Boolean, default: true },
+        _id: false,
+      }],
+      default: [],
+    },
     emailVerificationRequired: { type: Boolean, default: true },
     manualApprovalRequired: { type: Boolean, default: true },
     ticketConfiguration: { type: Schema.Types.Mixed, default: () => ({}) },
