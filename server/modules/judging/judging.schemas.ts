@@ -15,6 +15,7 @@ export const evaluationSchema = z.strictObject({
   scores: z.array(z.strictObject({ criterionId: z.string().max(40), awardedPoints: z.number(), feedback: z.string().trim().max(2000).default("") })).max(30),
   generalFeedback: z.string().trim().max(4000).default(""),
 });
+export const evaluationListQuery = z.object({ submissionId: objectId });
 export const reasonSchema = z.strictObject({ reason });
 export const resultRulesSchema = z.strictObject({
   aggregation: z.enum(["mean", "weighted_mean", "sum"]).optional(),

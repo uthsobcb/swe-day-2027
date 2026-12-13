@@ -71,6 +71,7 @@ export const activitySchema = z.strictObject({
   venues: z.array(z.string().max(40)).max(10).default([]),
   segments: z.array(z.string().max(80)).max(20).default([]),
 }).refine((a) => toMin(a.localEndTime) > toMin(a.localStartTime), { path: ["localEndTime"], message: "must be after the start" });
+export const scheduleStatusSchema = z.strictObject({ status: z.enum(["draft", "published"]) });
 export const activityKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/i, "Use letters, digits and dashes.");
 
 // ponytail: schedule editing reuses segment.publish (event admins); add a schedule.manage permission if content staff need it.

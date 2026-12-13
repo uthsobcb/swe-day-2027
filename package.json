@@ -13,7 +13,8 @@
     "db:indexes": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/create-indexes.ts",
     "admin:create": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/create-admin.ts",
     "db:seed": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/seed.ts",
-    "db:migrate": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/migrate.ts"
+    "db:migrate": "node --env-file-if-exists=.env.local --conditions=react-server --import tsx scripts/migrate.ts",
+    "docs:generate": "node --conditions=react-server --import tsx scripts/openapi.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.13",

@@ -4,6 +4,7 @@ import { requireActiveAccount } from "@/server/security/authorization";
 import { enforce, LIMITS } from "@/server/security/rate-limit";
 import { route } from "@/server/utils/response";
 
+/** Joins a team by its join code. Rate limited per account. */
 export const POST = route(async (c) => {
   const actor = requireActiveAccount(await c.actor());
   await enforce(LIMITS.teamCode, actor.userId);

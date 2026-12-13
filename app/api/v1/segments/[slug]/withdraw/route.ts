@@ -6,6 +6,7 @@ import { getPublishedSegment } from "@/server/modules/segment/segment.service";
 import { requireAuth } from "@/server/security/authorization";
 import { route } from "@/server/utils/response";
 
+/** Withdraws the caller from a segment, releasing their seat. */
 export const POST = route<{ slug: string }>(async (c) => {
   const actor = requireAuth(await c.actor());
   const { reason } = await c.body(optionalReasonSchema);

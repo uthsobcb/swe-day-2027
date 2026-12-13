@@ -1,11 +1,9 @@
-import { z } from "zod";
 import { setCertificateStatus } from "@/server/modules/certificate/certificate.service";
 import { route } from "@/server/utils/response";
+import { certificateStatusSchema } from "@/server/modules/certificate/certificate.schemas";
 
-const schema = z.strictObject({ ids: z.array(z.string()).min(1).max(500), status: z.enum(["approved", "issued", "revoked"]), reason: z.string().trim().max(500).nullable().default(null) });
-
-/** Approve, issue or revoke certificates, all or nothing. */
+/** Approve or issue (certificate.issue) or revoke (certificate.revoke, reason required) certificates, all or nothing. */
 export const POST = route(async (c) => {
-  const { ids, status, reason } = await c.body(schema);
+  const { ids, status, reason } = await c.body(certificateStatusSchema);
   return setCertificateStatus(await c.actor(), ids, status, reason || null, c.requestId);
 });

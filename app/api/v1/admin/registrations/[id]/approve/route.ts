@@ -3,6 +3,7 @@ import { optionalReasonSchema } from "@/server/modules/registration/registration
 import { requirePermission } from "@/server/security/authorization";
 import { route } from "@/server/utils/response";
 
+/** Approves (confirms) a pending registration and issues its ticket. */
 export const POST = route<{ id: string }>(async (c) => {
   const actor = requirePermission(await c.actor(), "registration.approve");
   const { reason } = await c.body(optionalReasonSchema);

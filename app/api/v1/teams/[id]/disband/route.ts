@@ -2,6 +2,7 @@ import { disbandTeam, participantCaller, requireTeamMembership } from "@/server/
 import { requireActiveAccount } from "@/server/security/authorization";
 import { route } from "@/server/utils/response";
 
+/** The leader disbands the team. */
 export const POST = route<{ id: string }>(async (c) => {
   const actor = requireActiveAccount(await c.actor());
   const { team } = await requireTeamMembership(actor, c.params.id, { leader: true });

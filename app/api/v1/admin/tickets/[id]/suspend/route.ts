@@ -3,6 +3,7 @@ import { applyTicketAction } from "@/server/modules/ticket/ticket.service";
 import { requirePermission } from "@/server/security/authorization";
 import { route } from "@/server/utils/response";
 
+/** Suspends a ticket. Body: { reason }. */
 export const POST = route<{ id: string }>(async (c) => {
   const actor = requirePermission(await c.actor(), "ticket.revoke");
   const { reason } = await c.body(requiredReasonSchema);

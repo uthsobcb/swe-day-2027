@@ -4,6 +4,7 @@ import { cancelRegistration } from "@/server/modules/registration/registration.s
 import { optionalReasonSchema } from "@/server/modules/registration/registration.schemas";
 import { route } from "@/server/utils/response";
 
+/** The owner cancels their own registration. */
 export const POST = route<{ id: string }>(async (c) => {
   const { actor } = await loadRegistrationFor(await c.actor(), c.params.id, { ownerOnly: true });
   const { reason } = await c.body(optionalReasonSchema);
