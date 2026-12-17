@@ -10,6 +10,9 @@ import { Logo } from "@/components/ui/primitives";
 import { Magnetic } from "@/components/animations/motion-kit";
 import { lenisRef, scrollToId } from "@/lib/lenis";
 import { cn } from "@/lib/accent";
+import { Avatar, DemoStoreHydrator } from "@/components/ui/app-kit";
+import { useSession } from "@/hooks/use-service";
+import { roleHome } from "@/config";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -19,6 +22,9 @@ export function Navbar() {
   const [showMobileCta, setShowMobileCta] = useState(false);
   const [active, setActive] = useState("top");
   const [open, setOpen] = useState(false);
+  const { user } = useSession();
+  const home = user ? roleHome[user.role] : "/login";
+  const firstName = user?.name.split(" ")[0];
 
   useMotionValueEvent(scrollY, "change", (y) => {
     setScrolled(y > 80);
@@ -61,6 +67,7 @@ export function Navbar() {
 
   return (
     <>
+      <DemoStoreHydrator />
       <motion.header
         initial={{ y: -100, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
@@ -105,7 +112,18 @@ export function Navbar() {
           </ul>
 
           <div className="flex items-center gap-2">
-            <Link href="/portal" className="hidden rounded-full px-3 py-2 text-sm font-semibold hover:bg-ink/5 md:block">
+            {user ? (
+              <Link
+                href={home}
+                aria-label={`Go to dashboard, signed in as ${user.name}`}
+                className="flex h-11 items-center gap-2 rounded-full border-[2.5px] border-ink bg-paper p-1 font-display text-sm font-bold shadow-hard-sm sm:pr-4"
+              >
+                <Avatar name={user.name} src={user.image} size={30} />
+                <span className="hidden max-w-[10ch] truncate sm:block">{firstName}</span>
+              </Link>
+            ) : (
+            <>
+            <Link href="/login" className="hidden rounded-full px-3 py-2 text-sm font-semibold hover:bg-ink/5 md:block">
               Log in
             </Link>
             <div className="hidden sm:block"><Magnetic>
@@ -117,6 +135,8 @@ export function Navbar() {
                 <ArrowUpRight className="size-4 transition-transform group-hover:rotate-45" />
               </Link>
             </Magnetic></div>
+            </>
+            )}
             <button
               type="button"
               onClick={() => setOpen(true)}
@@ -151,23 +171,35 @@ export function Navbar() {
                 <X className="size-5" />
               </button>
             </div>
-            <ul className="flex flex-1 flex-col justify-center gap-1 px-6">
+            {/* ponytail: min-h-0 + overflow lets 7 links scroll on short phones instead of clipping */}
+            <ul className="flex min-h-0 flex-1 flex-col justify-center gap-1 overflow-y-auto px-6 py-2">
               {nav.map((n, i) => (
                 <motion.li key={n.id} initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.15 + i * 0.05 }}>
-                  <Link href={n.href} onClick={(e) => go(e, n.id)} className="font-display flex items-baseline gap-3 text-[clamp(2.4rem,11vw,4.5rem)] font-bold leading-[1.05] hover:text-yellow">
+                  <Link href={n.href} onClick={(e) => go(e, n.id)} className="font-display flex items-baseline gap-3 text-[clamp(1.9rem,min(11vw,6.5svh),4.5rem)] font-bold leading-[1.05] hover:text-yellow">
                     <span className="mono-label text-paper/60">0{i + 1}</span>
                     {n.label}
                   </Link>
                 </motion.li>
               ))}
             </ul>
-            <div className="p-6">
-              <Link href="/register" onClick={() => setOpen(false)} className="font-display flex h-16 items-center justify-center rounded-full border-[2.5px] border-ink bg-yellow text-xl font-bold text-ink shadow-hard">
-                Register Now
-              </Link>
-              <Link href="/portal" onClick={() => setOpen(false)} className="mt-3 flex h-12 items-center justify-center rounded-full border-[2.5px] border-paper/60 font-semibold">
-                Log in to the portal
-              </Link>
+            <div className="p-4 sm:p-6">
+              {user ? (
+                <Link href={home} onClick={() => setOpen(false)} className="font-display flex h-14 items-center gap-3 rounded-full border-[2.5px] border-ink bg-yellow p-1.5 pr-6 font-bold text-ink shadow-hard sm:h-16">
+                  <Avatar name={user.name} src={user.image} size={40} />
+                  <span className="min-w-0 flex-1 truncate text-lg">{user.name}</span>
+                  <span className="shrink-0 text-sm">Dashboard</span>
+                  <ArrowUpRight className="size-4 shrink-0" />
+                </Link>
+              ) : (
+                <>
+                  <Link href="/register" onClick={() => setOpen(false)} className="font-display flex h-14 items-center justify-center rounded-full border-[2.5px] border-ink bg-yellow text-xl font-bold text-ink shadow-hard sm:h-16">
+                    Register Now
+                  </Link>
+                  <Link href="/login" onClick={() => setOpen(false)} className="mt-3 flex h-12 items-center justify-center rounded-full border-[2.5px] border-paper/60 font-semibold">
+                    Log in to the portal
+                  </Link>
+                </>
+              )}
             </div>
           </motion.div>
         )}
@@ -175,7 +207,7 @@ export function Navbar() {
 
       {/* Persistent mobile registration CTA */}
       <AnimatePresence>
-        {showMobileCta && pathname !== "/register" && !open && (
+        {showMobileCta && !user && pathname !== "/register" && !open && (
           <motion.div
             className="fixed inset-x-0 bottom-3 z-40 flex justify-center px-4 sm:hidden"
             initial={{ y: 100 }}
