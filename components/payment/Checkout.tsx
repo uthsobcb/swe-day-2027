@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Check, Copy, Download, Landmark, QrCode, Wallet } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
@@ -13,16 +14,23 @@ type Account = PaymentOptions["accounts"][number];
 /** "bKash (Redwan)" → "bKash": accounts of the same service share one tile. */
 const brandOf = (a: Account) => a.provider.replace(/\s*\([^)]*\)$/, "");
 const kindOf = (a: Account) => (a.qrPayload ? "Scan to pay" : a.accountType === "bank" ? "Bank transfer" : "Mobile banking");
-const COLORS: [RegExp, string][] = [[/bkash/i, "#D3115F"], [/rocket/i, "#8C3494"], [/nagad/i, "#C8102E"], [/upay/i, "#005BAA"]];
+const LOGOS = ["bkash", "rocket", "upay"];
 const VERB: Record<Account["accountType"], string> = { personal: "Send Money", merchant: "Payment", agent: "Cash Out", bank: "a transfer" };
 const focusRing = "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue";
 
 function Mark({ a }: { a: Account }) {
   const brand = brandOf(a);
   const Icon = a.qrPayload ? QrCode : a.accountType === "bank" ? Landmark : null;
+  const logo = !Icon && LOGOS.find((l) => brand.toLowerCase().includes(l));
   return (
-    <span aria-hidden className="font-display grid size-10 shrink-0 place-items-center rounded-xl text-lg font-bold text-white" style={{ background: COLORS.find(([re]) => re.test(brand))?.[1] ?? "#14213D" }}>
-      {Icon ? <Icon className="size-5" /> : brand[0].toUpperCase()}
+    <span aria-hidden className="relative grid h-10 w-12 shrink-0 place-items-center">
+      {logo ? (
+        <Image src={`/branding/payments/${logo}.png`} alt="" fill sizes="48px" className="object-contain" />
+      ) : (
+        <span className="font-display grid size-10 place-items-center rounded-xl text-lg font-bold text-white" style={{ background: /nagad/i.test(brand) ? "#C8102E" : "#14213D" }}>
+          {Icon ? <Icon className="size-5" /> : brand[0].toUpperCase()}
+        </span>
+      )}
     </span>
   );
 }
@@ -113,7 +121,7 @@ export function Checkout({ accounts, amount, summary, reference, method, txn, on
                   <input type="radio" name={`${id}-brand`} className="sr-only" checked={on} onChange={() => choose(a)} />
                   <Mark a={a} />
                   <span className="min-w-0 leading-tight"><span className="block font-bold">{brandOf(a)}</span><span className="text-xs text-ink/60">{kindOf(a)}</span></span>
-                  {on && <Check aria-hidden className="ml-auto size-5 shrink-0 text-blue" />}
+                  {on && <Check aria-hidden className="absolute top-1.5 right-1.5 size-4 text-blue" />}
                 </label>
               );
             })}
