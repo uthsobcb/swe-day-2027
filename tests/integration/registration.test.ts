@@ -217,5 +217,12 @@ describe("no segment chosen", () => {
     expect(joined.map((x) => String(x.segmentId))).toEqual([String(concert!._id)]);
     expect(reg!.selectedSegmentIds.map(String)).toEqual([String(concert!._id)]);
     expect(reg!.feeSnapshot).toMatchObject({ amountMinorUnits: 50000 });
+
+    // Competing adds to the free ones, it doesn't replace them.
+    const b = await signUp(["paid"]);
+    const regB = await Registration.findOne({ participantId: b.participant._id }).lean();
+    const paid = await Segment.findOne({ slug: "paid" }).lean();
+    expect(regB!.selectedSegmentIds.map(String).sort()).toEqual([String(concert!._id), String(paid!._id)].sort());
+    expect(regB!.feeSnapshot).toMatchObject({ amountMinorUnits: 70000 });
   });
 });

@@ -11,7 +11,7 @@ import { workflows } from "@/config";
 import { getSegment } from "@/config/segments";
 import { fmtTime, venueName } from "@/config/schedule";
 import { fmtDateTime, round1 } from "@/lib/platform-utils";
-import { Countdown, Journey, SegmentHeader, journey, kindLabel } from "@/features/portal-competition/shared";
+import { Countdown, Journey, SegmentHeader, journey, kindLabel, onlyWatching } from "@/features/portal-competition/shared";
 
 const tabMeta: Record<WorkspaceTab, { label: string; icon: typeof Users }> = {
   overview: { label: "Overview", icon: FileText },
@@ -75,7 +75,7 @@ function Workspace({ ps, result, anns, pid }: { ps: ParticipantSegment; result: 
 
   return (
     <>
-      <SegmentHeader seg={ps} eyebrow={`${kindLabel(ps)} · workspace`} actions={hasForm || ps.admin.workflow === "sports" || ps.admin.workflow === "security-ctf" ? <Button variant="primary" href={`/portal/submissions/${ps.slug}`}>{hasForm ? "Open submission" : "Competition hub"}</Button> : undefined}>
+      <SegmentHeader seg={ps} eyebrow={`${kindLabel(ps)} · workspace`} actions={hasForm || ps.admin.workflow === "sports" || ps.admin.workflow === "security-ctf" ? <Button variant="primary" href={`/portal/submissions/${ps.slug}`}>{onlyWatching(ps) ? "I want to perform" : hasForm ? "Open submission" : "Competition hub"}</Button> : undefined}>
         <div className="mt-3 flex flex-wrap gap-2">
           <StatusPill status={ps.registration.status} />
           {ps.team && <Chip className="bg-white/70">Team: {ps.team.name}</Chip>}
@@ -95,6 +95,7 @@ function Workspace({ ps, result, anns, pid }: { ps: ParticipantSegment; result: 
                 {pub?.objectives?.length ? (
                   <ul className="list-disc space-y-1 pl-5 text-ink/75">{pub.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
                 ) : null}
+                {onlyWatching(ps) && <Notice tone="info" title="Watch or perform">You&apos;re in, with nothing more to do if you&apos;re here to watch. Want to be on stage? Send your performance details for the organizers to review.</Notice>}
                 <Notice tone="info" title="Details pending">Eligibility, format, team sizes, judging and prizes will be confirmed by the organizing committee.</Notice>
                 {ps.admin.submissionDeadline !== undefined && hasForm && (
                   <p className="flex flex-wrap items-center gap-2"><strong>Submission deadline:</strong> <Countdown deadline={ps.admin.submissionDeadline} /></p>
@@ -162,7 +163,7 @@ function Workspace({ ps, result, anns, pid }: { ps: ParticipantSegment; result: 
                   <p><strong>{ps.submission.title || "Untitled"}</strong> <span className="font-mono text-ink/55">{ps.submission.ref}</span></p>
                   <p className="text-ink/65">Last updated {fmtDateTime(ps.submission.updatedAt)} · {ps.submission.versions.length} saved version{ps.submission.versions.length === 1 ? "" : "s"}</p>
                 </>
-              ) : <p className="text-ink/65">You haven&apos;t started a submission.</p>}
+              ) : <p className="text-ink/65">{onlyWatching(ps) ? "Optional: only needed if you want to perform." : "You haven't started a submission."}</p>}
               <Countdown deadline={ps.admin.submissionDeadline} />
               <div><Button href={`/portal/submissions/${ps.slug}`}>{ps.submission ? "Open submission" : "Start submission"}</Button></div>
             </div>

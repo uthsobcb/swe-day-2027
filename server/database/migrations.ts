@@ -18,4 +18,11 @@ export const migrations: Migration[] = [
       await payments.updateMany({ segmentId: { $exists: false } }, { $set: { segmentId: null } });
     },
   },
+  {
+    id: "2026-12-18-cultural-free",
+    description: "segments: Cultural Performance is included free (only where it still has the original 200 BDT fee)",
+    async up(db) {
+      await db.collection("segments").updateMany({ slug: "cultural-performance", feeMinorUnits: 20_000 }, { $set: { feeMinorUnits: 0 } });
+    },
+  },
 ];

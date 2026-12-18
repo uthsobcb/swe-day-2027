@@ -38,8 +38,8 @@ export const event: EventConfig = {
       base: { student: 500, faculty: 1000, alumni: 500, guest: 500, externalParticipant: 500 },
       perSegment: 200,
       chargedOnApproval: ["project-showcase"],
-      // Career & Networking and the live band cost nothing extra (organizers, 13 Dec 2026).
-      freeSegments: ["alumni-connect", "workshops", "guest-talks", "live-band"],
+      // Included with every registration: Career & Networking, the live band (organizers, 13 Dec 2026) and the cultural program (18 Dec 2026).
+      freeSegments: ["alumni-connect", "workshops", "guest-talks", "cultural-performance", "live-band"],
     },
     paymentGateway: null,
   },

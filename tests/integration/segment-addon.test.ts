@@ -53,6 +53,8 @@ describe("segments added after registration", () => {
   it("free segments cost nothing; withdrawing cancels an unpaid add-on and re-joining charges again", async () => {
     const p = await confirmed();
     const pid = String(p.participant._id);
+    // Already included with the registration, so leave it first.
+    await withTransaction((s) => withdrawFromSegment(pid, "talks", null, as(p.userId), s));
     const free = await withTransaction((s) => registerForSegment(pid, "talks", as(p.userId), s));
     expect(free).toMatchObject({ payment: null, status: "approved" });
 

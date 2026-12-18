@@ -89,9 +89,10 @@ async function assertSegmentsSelectable(ev: EventDoc, slugs: string[], category:
   return segs;
 }
 
-/** What a registration without any chosen segment gets: every open segment that is explicitly free and has room. */
-async function freeSegments(ev: EventDoc, category: string, session: ClientSession) {
-  const segs = await Segment.find({ eventId: ev._id, publicationStatus: "published", feeMinorUnits: 0 }).session(session).lean();
+/** Included with every registration: each open segment that is explicitly free, has room and hasn't already turned this person down. */
+async function freeSegments(ev: EventDoc, participantId: Types.ObjectId, category: string, session: ClientSession) {
+  const taken = await SegmentRegistration.distinct("segmentId", { participantId, status: { $ne: "withdrawn" } }).session(session);
+  const segs = await Segment.find({ _id: { $nin: taken }, eventId: ev._id, publicationStatus: "published", feeMinorUnits: 0 }).session(session).lean();
   return segs.filter((s) => segmentRegistrationOpen(s) && segmentEligible(s, category) && (s.participantCapacity == null || s.reservedCount < s.participantCapacity));
 }
 
@@ -178,7 +179,9 @@ export async function submitRegistration(id: Types.ObjectId | string, actor: Act
   const ev = await currentEvent(session);
   if (!eventRegistrationOpen(ev)) throw conflict("Registration is not open.");
   const slugs = (await Segment.find({ _id: { $in: reg.selectedSegmentIds } }).session(session).select("slug").lean()).map((s) => s.slug);
-  const segs = slugs.length ? await assertSegmentsSelectable(ev, slugs, reg.participantCategory, session) : await freeSegments(ev, reg.participantCategory, session);
+  const picked = await assertSegmentsSelectable(ev, slugs, reg.participantCategory, session);
+  const free = await freeSegments(ev, reg.participantId, reg.participantCategory, session);
+  const segs = [...picked, ...free.filter((f) => !slugs.includes(f.slug))];
 
   await reserveEventSeat(ev, session);
   for (const seg of segs) await joinSegment(reg, seg, session);

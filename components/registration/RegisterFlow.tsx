@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useForm, useWatch, type FieldErrors, type UseFormRegister } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, FlaskConical, KeyRound, Loader2, Mail, PartyPopper, Ticket, Users } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, FlaskConical, KeyRound, Loader2, Mail, PartyPopper, Ticket, Trophy, Users } from "lucide-react";
 import { categoryLabel, getSegment, segments } from "@/config/segments";
 import { defaultWorkflow } from "@/config/workflows";
 import { event } from "@/config/event";
@@ -23,8 +23,11 @@ import { PhotoPicker } from "@/features/portal-core/PhotoCropper";
 import { StrengthMeter } from "@/features/portal-core/password";
 import { Confetti } from "@/features/portal-core/Confetti";
 
-const steps = ["Personal", "Segments", "Extras", "Account", "Review"];
-const legends = ["Who are you?", "Pick your arenas.", "A few more details.", "Set up your account.", "Review & confirm."];
+const steps = ["Personal", "Joining", "Extras", "Account", "Review"];
+const legends = ["Who are you?", "How are you joining?", "A few more details.", "Set up your account.", "Review & confirm."];
+const included = event.registration.fees?.freeSegments ?? [];
+const competitions = segments.filter((s) => !included.includes(s.slug));
+const isCompetition = (slug: string) => competitions.some((s) => s.slug === slug);
 const inputBase = "h-13 w-full rounded-2xl border-[2.5px] bg-paper px-4 text-base outline-none transition focus:-translate-y-0.5 focus:shadow-hard-sm";
 
 function Err({ id, msg }: { id: string; msg?: string }) {
@@ -60,7 +63,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
     mode: "onTouched",
     defaultValues: {
       fullName: "", category: "Student", studentId: "", university: event.organizer.university, department: "Software Engineering", batch: "", email: "", phone: "",
-      segments: preselect && getSegment(preselect) ? [preselect] : [],
+      segments: preselect && isCompetition(preselect) ? [preselect] : [],
       tshirt: "", dietary: "", accessibility: "",
       authMethod: "password", password: "", confirm: "",
       terms: false as unknown as true, privacy: false as unknown as true, simulatePayment: true, payMethod: "", payTxn: "",
@@ -69,7 +72,8 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
   const { register, formState: { errors, isSubmitting, isDirty, defaultValues }, setValue, setError, clearErrors, reset, trigger, handleSubmit, control, getValues } = form;
   const v = useWatch({ control }) as Registration;
   const chosen = v.segments ?? [];
-  const included = event.registration.fees?.freeSegments ?? [];
+  const [wantsToCompete, setWantsToCompete] = useState(false);
+  const competing = wantsToCompete || chosen.length > 0;
   const payOptions = useServiceQuery(() => api.getPaymentOptions(), []);
   const payable = !!payOptions.data?.paymentRequired && (payOptions.data?.accounts.length ?? 0) > 0;
   const feeCfg = event.registration.fees;
@@ -91,7 +95,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
     }
     if (found) {
       const { segments: kept } = found.values;
-      reset({ ...found.values, segments: [...new Set([...kept, ...(defaultValues?.segments ?? [])])] as string[] }, { keepDefaultValues: true });
+      reset({ ...found.values, segments: [...new Set([...kept.filter(isCompetition), ...(defaultValues?.segments ?? [])])] as string[] }, { keepDefaultValues: true });
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of the saved draft, only possible after hydration
       setStep(found.step);
     }
@@ -114,6 +118,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
       // Nothing was kept.
     }
     reset();
+    setWantsToCompete(false);
     setDraft("none");
     setDir(-1);
     setStep(0);
@@ -122,6 +127,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
   const validateStep = async (s: number) => {
     const ok = await trigger(stepFields[s] as never);
     const issues = stepIssues(s, getValues());
+    if (s === 1 && competing && chosen.length === 0) issues.push({ field: "segments", message: "Pick at least one competition, or choose Join SWE-DAY" });
     issues.forEach((i) => setError(i.field, { message: i.message }));
     return ok && issues.length === 0;
   };
@@ -236,9 +242,22 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
 
           {step === 1 && (
             <>
-              <p className="mb-5 text-ink/70">Choose as many as you like. Many run in parallel, so check the <Link href="/schedule" className="underline">schedule</Link>. Team-based segments: you&apos;ll create or join a team later in your portal.</p>
-              <div role="group" aria-label="Segments" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {segments.map((s) => {
+              <div role="radiogroup" aria-label="How are you joining?" className="grid gap-3 sm:grid-cols-2">
+                {([
+                  [false, Ticket, "Join SWE-DAY", <>Everything free is included: {included.map((s) => getSegment(s)?.name).join(", ")}. Want to perform in the cultural program? Send your details from your portal later.</>, "No extra cost"],
+                  [true, Trophy, "Compete", <>Everything in Join SWE-DAY, plus the competitions you pick.</>, feeCfg ? `+৳${feeCfg.perSegment} per competition` : "Fee to be announced"],
+                ] as const).map(([val, Icon, title, desc, price]) => (
+                  <label key={title} className={cn("flex cursor-pointer gap-3 rounded-2xl border-[2.5px] border-ink p-4 transition has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-blue", competing === val ? "bg-yellow shadow-hard-sm" : "bg-paper")}>
+                    <input type="radio" name="participation" className="sr-only" checked={competing === val} onChange={() => { setWantsToCompete(val); if (!val) setValue("segments", [], { shouldDirty: true }); clearErrors("segments"); }} />
+                    <Icon className="mt-0.5 size-5 shrink-0" />
+                    <span><span className="font-display block text-xl font-bold">{title}</span><span className="block text-sm text-ink/70">{desc}</span><span className="mt-2 block text-sm font-bold">{price}</span></span>
+                  </label>
+                ))}
+              </div>
+              {competing && <>
+              <p className="mt-6 mb-4 text-ink/70">Pick as many as you like. Some run in parallel, so check the <Link href="/schedule" target="_blank" className="underline">schedule</Link>. For team events, you&apos;ll create or join a team later in your portal.</p>
+              <div role="group" aria-label="Competitions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {competitions.map((s) => {
                   const on = chosen.includes(s.slug);
                   const dark = s.accent === "navy" || s.accent2 === "navy";
                   const team = defaultWorkflow[s.slug]?.teamBased;
@@ -248,13 +267,13 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                       className={cn("group relative flex cursor-pointer gap-3 rounded-2xl border-[2.5px] border-ink p-3 transition-all has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-blue", on ? "-translate-y-1 shadow-hard" : "bg-paper hover:-translate-y-0.5")}
                       style={on ? { background: dark ? accentHex.navy : accentHex[s.accent], color: dark ? accentHex.paper : accentFg[s.accent] } : undefined}
                     >
-                      <input type="checkbox" className="sr-only" checked={on} onChange={() => setValue("segments", on ? chosen.filter((x) => x !== s.slug) : [...chosen, s.slug], { shouldValidate: true })} />
+                      <input type="checkbox" className="sr-only" checked={on} onChange={() => { setWantsToCompete(true); setValue("segments", on ? chosen.filter((x) => x !== s.slug) : [...chosen, s.slug], { shouldDirty: true, shouldValidate: true }); }} />
                       <span className="grid size-16 shrink-0 place-items-center rounded-xl border-2 border-ink bg-paper p-1"><SegmentArt art={s.art} className="w-full" /></span>
                       <span className="min-w-0 pr-6">
                         <span className="mono-label block opacity-70">{categoryLabel(s.category)}</span>
                         <span className="font-display block leading-tight font-bold">{s.name}</span>
                         <span className="mt-1 flex items-center gap-1 text-xs opacity-80">{team ? <><Users className="size-3" /> Team-based · team formed in portal</> : (s.details.participation ?? "Format: to be announced")}</span>
-                        {feeCfg && <span className="mt-1 block text-xs font-bold">{feeCfg.freeSegments.includes(s.slug) ? "Free" : <>+৳{feeCfg.perSegment}{feeCfg.chargedOnApproval.includes(s.slug) ? " if your team is selected" : ""}</>}</span>}
+                        {feeCfg && <span className="mt-1 block text-xs font-bold">+৳{feeCfg.perSegment}{feeCfg.chargedOnApproval.includes(s.slug) ? " if your team is selected" : ""}</span>}
                       </span>
                       <span className={cn("absolute top-2 right-2 grid size-6 place-items-center rounded-full border-2 border-current", on && "bg-ink text-paper")}>{on && <Check className="size-3.5" />}</span>
                     </label>
@@ -262,13 +281,13 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                 })}
               </div>
               <Err id="segments-err" msg={errors.segments?.message} />
-              {chosen.length === 0 && included.length > 0 && <p className="mt-4 text-sm text-ink/70"><strong>Not competing? Just continue.</strong> You&apos;ll get the free ones: {included.map((s) => getSegment(s)?.name).join(", ")}.</p>}
+              </>}
               <div aria-live="polite" className="mt-5 flex flex-wrap items-baseline justify-between gap-2 rounded-2xl border-[2.5px] border-ink bg-yellow p-4">
                 <span className="mono-label">Registration fee</span>
                 {fees ? (
                   <span className="text-right">
                     <span className="font-display text-2xl font-bold">৳{fees.total}</span>
-                    <span className="block text-sm text-ink/70">৳{fees.base} registration ({v.category.toLowerCase()}){fees.charged > 0 && <> + ৳{fees.per} × {fees.charged} segment{fees.charged === 1 ? "" : "s"}</>}{fees.later.length > 0 && <>. {fees.later.map((x) => getSegment(x)?.name).join(", ")}: +৳{fees.per} only if your team is selected</>}</span>
+                    <span className="block text-sm text-ink/70">৳{fees.base} registration ({v.category.toLowerCase()}){fees.charged > 0 && <> + ৳{fees.per} × {fees.charged} competition{fees.charged === 1 ? "" : "s"}</>}{fees.later.length > 0 && <>. {fees.later.map((x) => getSegment(x)?.name).join(", ")}: +৳{fees.per} only if your team is selected</>}</span>
                   </span>
                 ) : <span className="font-display text-xl font-bold">Not announced yet</span>}
               </div>
@@ -327,18 +346,18 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                 ))}
               </dl>
               <div className="rounded-2xl border-[2.5px] border-ink bg-ice p-5">
-                <p className="mono-label">{chosen.length ? "Selected segments" : "Included free"}</p>
+                <p className="mono-label">{chosen.length ? "Competing in, plus everything free" : "Join SWE-DAY: included free"}</p>
                 <ul className="mt-3 flex flex-wrap gap-2">
-                  {(chosen.length ? chosen : included).map((s) => <li key={s} className="rounded-full border-2 border-ink bg-paper px-3 py-1 text-sm font-bold">{getSegment(s)?.name}</li>)}
+                  {[...chosen, ...included].map((s) => <li key={s} className="rounded-full border-2 border-ink bg-paper px-3 py-1 text-sm font-bold">{getSegment(s)?.name}</li>)}
                 </ul>
-                <button type="button" onClick={() => { setDir(-1); setStep(1); }} className="mt-3 text-sm font-semibold underline">Edit segments</button>
+                <button type="button" onClick={() => { setDir(-1); setStep(1); }} className="mt-3 text-sm font-semibold underline">Change this</button>
               </div>
               <div className="rounded-2xl border-[2.5px] border-ink p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="mono-label">Registration fee</p>
                     <p className="font-display text-2xl font-bold">{fees ? `৳${fees.total}` : "Not announced yet"}</p>
-                    {fees && <p className="mt-1 text-sm text-ink/70">৳{fees.base} registration{fees.charged > 0 && <> + ৳{fees.per} × {fees.charged} segment{fees.charged === 1 ? "" : "s"}</>}{fees.later.length > 0 && <>. {fees.later.map((s) => getSegment(s)?.name).join(", ")}: ৳{fees.per} only if your team is selected</>}</p>}
+                    {fees && <p className="mt-1 text-sm text-ink/70">৳{fees.base} registration{fees.charged > 0 && <> + ৳{fees.per} × {fees.charged} competition{fees.charged === 1 ? "" : "s"}</>}{fees.later.length > 0 && <>. {fees.later.map((s) => getSegment(s)?.name).join(", ")}: ৳{fees.per} only if your team is selected</>}</p>}
                   </div>
                   {!payable && <Announce>Payment details will be announced</Announce>}
                 </div>

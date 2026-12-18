@@ -53,9 +53,12 @@ export function SegmentHeader({ seg, eyebrow, children, actions }: { seg: Pick<S
 export const submittedStates: SubmissionStatus[] = ["submitted", "resubmitted", "under_review", "accepted", "evaluated", "rejected"];
 export const editableStates: SubmissionStatus[] = ["not_started", "draft", "changes_requested", "submitted", "resubmitted"];
 
+/** Everyone is in the cultural program; only those who start an entry are performing. */
+export const onlyWatching = (ps: ParticipantSegment) => ps.admin.workflow === "cultural" && !ps.submission;
+
 /** Derive journey step completion from workflow step labels. Heuristic over config-driven steps. */
 export function journey(ps: ParticipantSegment, resultsPublished: boolean) {
-  const steps = workflows[ps.admin.workflow].steps;
+  const steps = workflows[onlyWatching(ps) ? "session" : ps.admin.workflow].steps;
   const sub = ps.submission?.status;
   const regDone = ["registered", "approved", "completed"].includes(ps.registration.status);
   return steps.map((label) => {

@@ -52,7 +52,7 @@ export default function SubmissionsPage() {
                         </div>
                         <div className="flex flex-1 flex-col gap-2 p-5">
                           <p className="font-display text-xl font-bold">{s.title || "Untitled submission"}</p>
-                          <p className="text-sm text-ink/65">{statusCopy[s.status]}</p>
+                          <p className="text-sm text-ink/65">{s.status === "not_started" && s.segment.admin.workflow === "cultural" ? "Optional: only needed if you want to perform." : statusCopy[s.status]}</p>
                           <div className="flex flex-wrap gap-2 text-xs">
                             {s.ref !== "—" && <Chip className="font-mono">{s.ref}</Chip>}
                             <Chip>{s.ownerType === "team" ? "Team submission" : "Individual"}</Chip>

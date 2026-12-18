@@ -186,7 +186,7 @@ export const mockService: EventService = {
     d.payments.push({ id: `pay-${pad(n)}`, ref: `SWE27-PAY-${pad(n)}`, registrationId: registration.id, participantId: id, method: input.payment?.method ?? "Not selected", expected: SAMPLE_FEE_BDT, received: 0, transactionRef: input.payment?.transactionId ?? "—", status: "pending", history: [{ at: t, by: "system", to: "pending" }] });
     const ticket = { id: `tkt-${pad(n)}`, participantId: id, passNo: `SWE27-P-${pad(n)}`, credential: `DEMO-${rand(8)}`, status: "registration_pending" as const, issuedAt: null, version: 1, revokedCredentials: [], history: [{ at: t, by: "system", to: "registration_pending" }] };
     d.tickets.push(ticket);
-    (input.segments.length ? input.segments : eventConfig.registration.fees?.freeSegments ?? []).forEach((slug) => d.segmentRegistrations.push({ id: `sr-${rand(6)}`, participantId: id, segmentSlug: slug, status: "pending_approval", at: t, rulesAcknowledged: false }));
+    new Set([...input.segments, ...(eventConfig.registration.fees?.freeSegments ?? [])]).forEach((slug) => d.segmentRegistrations.push({ id: `sr-${rand(6)}`, participantId: id, segmentSlug: slug, status: "pending_approval", at: t, rulesAcknowledged: false }));
     notify(d, userId, { kind: "announcement", title: "Welcome to SWE-DAY 2027!", body: "Your account is created. Verify your email to continue (demo).", href: "/portal", priority: "important" });
     audit(d, "registration.create", "Registration", participant.ref, { next: "pending" });
     useDemoStore.setState({ session: { userId } });

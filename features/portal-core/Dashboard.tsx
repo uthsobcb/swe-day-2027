@@ -12,6 +12,7 @@ import { DEMO_MODE } from "@/lib/demo-mode";
 import {
   Async, Avatar, Button, Card, CardHeader, DemoBanner, EmptyState, ErrorState, LoadingBlock, PageHeader, Skeleton, Stat, StatusPill, Chip,
 } from "@/components/ui/app-kit";
+import { onlyWatching } from "@/features/portal-competition/shared";
 import { qrPayload, ticketStateUi } from "@/components/tickets/Ticket";
 import { event } from "@/config/event";
 import { cn, fmtEventDate } from "@/lib/accent";
@@ -58,7 +59,7 @@ function Dashboard({ participant: p, userId }: { participant: Participant; userI
   for (const inv of teams.data?.invitations ?? []) todos.push({ id: inv.id, icon: Users, title: `Invitation from ${inv.team.name}`, body: `${inv.team.segment.name}: accept or decline.`, href: "/portal/teams", cta: "Respond", tone: "urgent" });
   for (const s of segs.data ?? []) {
     if (s.registration.status === "interested") continue;
-    if (!s.registration.rulesAcknowledged && s.admin.workflow !== "session") todos.push({ id: `rules-${s.slug}`, icon: FileText, title: `Acknowledge ${s.short} rules`, body: "Read and accept the segment rules before competing.", href: `/portal/segments/${s.slug}`, cta: "Open", tone: "normal" });
+    if (!s.registration.rulesAcknowledged && s.admin.workflow !== "session" && !onlyWatching(s)) todos.push({ id: `rules-${s.slug}`, icon: FileText, title: `Acknowledge ${s.short} rules`, body: "Read and accept the segment rules before competing.", href: `/portal/segments/${s.slug}`, cta: "Open", tone: "normal" });
     if (s.admin.teamBased && !s.team) todos.push({ id: `team-${s.slug}`, icon: Users, title: `Join or create a ${s.short} team`, body: "This segment is team-based.", href: "/portal/teams", cta: "Teams", tone: "normal" });
   }
   for (const s of subs.data ?? []) {

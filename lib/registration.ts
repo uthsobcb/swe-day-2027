@@ -15,7 +15,7 @@ export const personalSchema = z.object({
 });
 
 export const participationSchema = z.object({
-  /** None picked: the server signs them up for the free segments. */
+  /** Competitions only: the server adds the free segments to every registration. */
   segments: z.array(z.string()),
 });
 
