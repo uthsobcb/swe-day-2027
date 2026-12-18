@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useForm, useWatch, type FieldErrors, type UseFormRegister } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,6 +10,7 @@ import { categoryLabel, getSegment, segments } from "@/config/segments";
 import { defaultWorkflow } from "@/config/workflows";
 import { event } from "@/config/event";
 import { categories, registrationSchema, stepFields, stepIssues, type Registration } from "@/lib/registration";
+import { DRAFT_KEY, parseDraft, serializeDraft } from "@/lib/registration-draft";
 import { accentFg, accentHex, cn } from "@/lib/accent";
 import { SegmentArt } from "@/components/illustrations/SegmentArt";
 import { Announce } from "@/components/ui/primitives";
@@ -65,9 +66,10 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
       terms: false as unknown as true, privacy: false as unknown as true, simulatePayment: true, payMethod: "", payTxn: "",
     },
   });
-  const { register, formState: { errors, isSubmitting }, setValue, setError, clearErrors, trigger, handleSubmit, control, getValues } = form;
+  const { register, formState: { errors, isSubmitting, isDirty, defaultValues }, setValue, setError, clearErrors, reset, trigger, handleSubmit, control, getValues } = form;
   const v = useWatch({ control }) as Registration;
   const chosen = v.segments ?? [];
+  const included = event.registration.fees?.freeSegments ?? [];
   const payOptions = useServiceQuery(() => api.getPaymentOptions(), []);
   const payable = !!payOptions.data?.paymentRequired && (payOptions.data?.accounts.length ?? 0) > 0;
   const feeCfg = event.registration.fees;
@@ -77,6 +79,45 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
     const charged = chosen.filter((s) => !later.includes(s) && !feeCfg.freeSegments.includes(s)).length;
     return { base, per: feeCfg.perSegment, charged, later, total: base + charged * feeCfg.perSegment };
   })();
+
+  // Unfinished forms survive a closed tab (this browser only, never the password).
+  const [draft, setDraft] = useState<"checking" | "none" | "restored">("checking");
+  useEffect(() => {
+    let found: ReturnType<typeof parseDraft> = null;
+    try {
+      found = parseDraft(localStorage.getItem(DRAFT_KEY), defaultValues as Registration);
+    } catch {
+      // Storage blocked: the form still works, it just isn't kept.
+    }
+    if (found) {
+      const { segments: kept } = found.values;
+      reset({ ...found.values, segments: [...new Set([...kept, ...(defaultValues?.segments ?? [])])] as string[] }, { keepDefaultValues: true });
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of the saved draft, only possible after hydration
+      setStep(found.step);
+    }
+    setDraft(found ? "restored" : "none");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (draft === "checking") return;
+    try {
+      if (done) localStorage.removeItem(DRAFT_KEY);
+      else if (isDirty) localStorage.setItem(DRAFT_KEY, serializeDraft(v, step));
+    } catch {
+      // Storage blocked or full: nothing to do.
+    }
+  }, [draft, done, isDirty, v, step]);
+  const startOver = () => {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // Nothing was kept.
+    }
+    reset();
+    setDraft("none");
+    setDir(-1);
+    setStep(0);
+  };
 
   const validateStep = async (s: number) => {
     const ok = await trigger(stepFields[s] as never);
@@ -140,6 +181,11 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
         <p><strong>Demo registration.</strong> Registration hasn&apos;t officially opened. This creates a fictional demo account stored only in this browser. Please don&apos;t enter real personal information.</p>
       </div>}
 
+      {draft === "restored" && <div role="status" className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[2.5px] border-ink bg-ice p-4 text-sm">
+        <p><strong>Welcome back.</strong> We kept what you filled in, on this device only. Your password is never kept.</p>
+        <button type="button" onClick={startOver} className="min-h-11 font-semibold underline">Clear it and start over</button>
+      </div>}
+
       <ol className="mb-10 grid grid-cols-5 gap-2" aria-label="Registration progress">
         {steps.map((s, i) => (
           <li key={s} aria-current={i === step ? "step" : undefined}>
@@ -191,7 +237,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
           {step === 1 && (
             <>
               <p className="mb-5 text-ink/70">Choose as many as you like. Many run in parallel, so check the <Link href="/schedule" className="underline">schedule</Link>. Team-based segments: you&apos;ll create or join a team later in your portal.</p>
-              <div role="group" aria-label="Segments" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div role="group" aria-label="Segments" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {segments.map((s) => {
                   const on = chosen.includes(s.slug);
                   const dark = s.accent === "navy" || s.accent2 === "navy";
@@ -216,6 +262,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                 })}
               </div>
               <Err id="segments-err" msg={errors.segments?.message} />
+              {chosen.length === 0 && included.length > 0 && <p className="mt-4 text-sm text-ink/70"><strong>Not competing? Just continue.</strong> You&apos;ll get the free ones: {included.map((s) => getSegment(s)?.name).join(", ")}.</p>}
               <div aria-live="polite" className="mt-5 flex flex-wrap items-baseline justify-between gap-2 rounded-2xl border-[2.5px] border-ink bg-yellow p-4">
                 <span className="mono-label">Registration fee</span>
                 {fees ? (
@@ -280,9 +327,9 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                 ))}
               </dl>
               <div className="rounded-2xl border-[2.5px] border-ink bg-ice p-5">
-                <p className="mono-label">Selected segments</p>
+                <p className="mono-label">{chosen.length ? "Selected segments" : "Included free"}</p>
                 <ul className="mt-3 flex flex-wrap gap-2">
-                  {chosen.map((s) => <li key={s} className="rounded-full border-2 border-ink bg-paper px-3 py-1 text-sm font-bold">{getSegment(s)?.name}</li>)}
+                  {(chosen.length ? chosen : included).map((s) => <li key={s} className="rounded-full border-2 border-ink bg-paper px-3 py-1 text-sm font-bold">{getSegment(s)?.name}</li>)}
                 </ul>
                 <button type="button" onClick={() => { setDir(-1); setStep(1); }} className="mt-3 text-sm font-semibold underline">Edit segments</button>
               </div>

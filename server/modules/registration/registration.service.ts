@@ -89,6 +89,12 @@ async function assertSegmentsSelectable(ev: EventDoc, slugs: string[], category:
   return segs;
 }
 
+/** What a registration without any chosen segment gets: every open segment that is explicitly free and has room. */
+async function freeSegments(ev: EventDoc, category: string, session: ClientSession) {
+  const segs = await Segment.find({ eventId: ev._id, publicationStatus: "published", feeMinorUnits: 0 }).session(session).lean();
+  return segs.filter((s) => segmentRegistrationOpen(s) && segmentEligible(s, category) && (s.participantCapacity == null || s.reservedCount < s.participantCapacity));
+}
+
 async function transition(
   id: Types.ObjectId | string,
   action: keyof typeof TRANSITIONS,
@@ -172,7 +178,7 @@ export async function submitRegistration(id: Types.ObjectId | string, actor: Act
   const ev = await currentEvent(session);
   if (!eventRegistrationOpen(ev)) throw conflict("Registration is not open.");
   const slugs = (await Segment.find({ _id: { $in: reg.selectedSegmentIds } }).session(session).select("slug").lean()).map((s) => s.slug);
-  const segs = await assertSegmentsSelectable(ev, slugs, reg.participantCategory, session);
+  const segs = slugs.length ? await assertSegmentsSelectable(ev, slugs, reg.participantCategory, session) : await freeSegments(ev, reg.participantCategory, session);
 
   await reserveEventSeat(ev, session);
   for (const seg of segs) await joinSegment(reg, seg, session);
@@ -182,6 +188,7 @@ export async function submitRegistration(id: Types.ObjectId | string, actor: Act
   const now = new Date();
   const doc = await transition(id, "submit", "pending", actor, session, {
     holdsSeat: true,
+    selectedSegmentIds: segs.map((s) => s._id),
     registeredAt: now,
     feeSnapshot: fee,
     paymentStatus: payable ? "pending" : "notRequired",

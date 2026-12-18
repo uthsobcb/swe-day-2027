@@ -200,3 +200,22 @@ describe("access control", () => {
     expect(p.phone).toBe("01712345678");
   });
 });
+
+describe("no segment chosen", () => {
+  it("signs the participant up for the open, free segments with room, at the base fee", async () => {
+    await resetDb();
+    const ev = await seedEvent({ paymentRequired: true, feeConfiguration: { currency: "BDT", byCategory: { student: 50000 } } });
+    await seedSegment(ev._id, "concert", { feeMinorUnits: 0 });
+    await seedSegment(ev._id, "full", { feeMinorUnits: 0, participantCapacity: 1, reservedCount: 1 });
+    await seedSegment(ev._id, "closed", { feeMinorUnits: 0, lifecycleStatus: "upcoming" });
+    await seedSegment(ev._id, "paid", { feeMinorUnits: 20000 });
+    await seedSegment(ev._id, "undecided");
+    const { participant } = await signUp([]);
+    const reg = await Registration.findOne({ participantId: participant._id }).lean();
+    const joined = await SegmentRegistration.find({ participantId: participant._id }).lean();
+    const concert = await Segment.findOne({ slug: "concert" }).lean();
+    expect(joined.map((x) => String(x.segmentId))).toEqual([String(concert!._id)]);
+    expect(reg!.selectedSegmentIds.map(String)).toEqual([String(concert!._id)]);
+    expect(reg!.feeSnapshot).toMatchObject({ amountMinorUnits: 50000 });
+  });
+});

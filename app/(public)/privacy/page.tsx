@@ -9,6 +9,7 @@ export default function Page() {
       <p>This draft explains how SWE-DAY 2027 intends to handle personal information. The organizing committee will finalise it before registration opens.</p>
       <h2>What we collect</h2>
       <p>Registration asks for your name, student ID, university, department, batch, email, phone number, the segments you choose, and optional details such as team information, T-shirt size, dietary preferences and accessibility needs.</p>
+      <p>If you leave the registration form unfinished, your answers (never your password) stay in your own browser for up to 7 days so you can continue. They are removed when you finish, or when you choose “Clear it and start over”. On a shared computer, clear the form before you leave.</p>
       <h2>Why</h2>
       <p>Only to organise the event: confirming participation, planning venues and food, forming teams and contacting you about SWE-DAY 2027.</p>
       <h2>Sharing</h2>

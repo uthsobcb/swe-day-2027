@@ -15,7 +15,8 @@ export const personalSchema = z.object({
 });
 
 export const participationSchema = z.object({
-  segments: z.array(z.string()).min(1, "Pick at least one segment"),
+  /** None picked: the server signs them up for the free segments. */
+  segments: z.array(z.string()),
 });
 
 export const extraSchema = z.object({
