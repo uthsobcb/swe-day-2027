@@ -13,7 +13,7 @@ export type EventConfig = {
   date: Pending<string>;
   timezone: "Asia/Dhaka";
   venue: Pending<{ name: string; address: string }>;
-  plannedAttendance: { students: number; faculty: number; total: number };
+  plannedAttendance: number;
   registration: {
     /** POST endpoint for registrations. null = frontend demo mode, nothing is submitted. */
     endpoint: Pending<string>;

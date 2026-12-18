@@ -54,7 +54,7 @@ export function Sponsors({ headingLevel = 2 }: { headingLevel?: 1 | 2 }) {
             </div>
             <div id="become-a-sponsor" className="flex flex-col justify-between gap-8 rounded-[2rem] border-[3px] border-ink bg-navy p-8 text-paper" data-theme="dark">
               <p className="font-display text-4xl leading-[0.95] font-bold">
-                Put your brand in front of <span className="text-yellow">1,600 planned</span> students & faculty.
+                Put your brand in front of <span className="text-yellow">{event.plannedAttendance.toLocaleString("en-US")}</span> participants.
               </p>
               {contact ? <CapsuleLink href={contact}>Become a Sponsor</CapsuleLink> : <Announce>Sponsorship contact coming soon</Announce>}
             </div>

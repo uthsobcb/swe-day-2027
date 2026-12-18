@@ -39,7 +39,7 @@ async function main() {
         timezone: event.timezone,
         organizer: `${event.organizer.department}, ${event.organizer.university}`,
         description: event.taglines.primary,
-        planningCapacityReference: event.plannedAttendance.total,
+        planningCapacityReference: event.plannedAttendance,
         maximumParticipants: null,
         feeConfiguration: { currency: "BDT", byCategory: {} },
         paymentRequired: false,

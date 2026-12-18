@@ -1,3 +1,4 @@
+import { event } from "@/config/event";
 import type { CheckpointId, Role } from "@/types/platform";
 
 /**
@@ -8,8 +9,8 @@ import type { CheckpointId, Role } from "@/types/platform";
 export const SAMPLE_FEE_BDT = 500;
 export const samplePaymentMethods = ["Mobile banking", "Bank transfer", "Cash at desk"] as const;
 
-/** The planning reference from the proposal — a target, not a registration count. */
-export const PLANNED_CAPACITY = 1600;
+/** A planning target, not a registration count. */
+export const PLANNED_CAPACITY = event.plannedAttendance;
 
 /** Fixed "now" for seeded data so the demo database is deterministic. */
 export const SEED_NOW = "2026-12-10T12:00:00+06:00";

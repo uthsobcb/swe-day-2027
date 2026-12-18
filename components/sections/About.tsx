@@ -10,7 +10,6 @@ const pillars = [
 ];
 
 export function About() {
-  const a = event.plannedAttendance;
   return (
     <section id="about" aria-labelledby="about-title" className="relative overflow-hidden bg-paper px-4 pt-28 pb-24 md:px-8 md:pt-40">
       <span aria-hidden className="font-display text-outline pointer-events-none absolute -top-6 right-[-4vw] text-[22vw] leading-none font-bold [--stroke:rgb(21_21_21/0.1)]">
@@ -38,30 +37,18 @@ export function About() {
         </div>
 
         {/* Stats bento */}
-        <div className="mt-16 grid grid-cols-2 gap-3 md:grid-cols-6 md:grid-rows-[auto_auto] md:gap-4">
-          <Wipe className="col-span-2 md:col-span-3 md:row-span-2">
+        <div className="mt-16 grid gap-3 md:grid-cols-2 md:gap-4">
+          <Wipe>
             <div className="grain relative flex h-full min-h-72 flex-col justify-between overflow-hidden rounded-[2rem] border-[3px] border-ink bg-blue p-6 text-paper md:p-8">
-              <span className="mono-label">Planned participants</span>
+              <span className="mono-label">Total capacity</span>
               <div>
-                <p className="font-display text-[clamp(4.5rem,13vw,11rem)] leading-[0.8] font-bold"><CountUp to={a.total} /></p>
-                <p className="mt-3 max-w-xs text-sm text-paper/80">Students and faculty we&apos;re planning for. A target, not a registration count.</p>
+                <p className="font-display text-[clamp(4.5rem,13vw,11rem)] leading-[0.8] font-bold"><CountUp to={event.plannedAttendance} /></p>
+                <p className="mt-4 max-w-xs text-sm text-paper/80 md:mt-9">participants SWE-DAY 2027 can accommodate.</p>
               </div>
               <Triangle className="absolute top-6 right-6 w-14 animate-spin-slow" fill2="#FCE45C" />
             </div>
           </Wipe>
-          <Wipe from="left" delay={0.1} className="md:col-span-2">
-            <div className="flex h-full min-h-44 flex-col justify-between rounded-[2rem] border-[3px] border-ink bg-yellow p-6">
-              <span className="mono-label">Students (planned)</span>
-              <p className="font-display text-[clamp(3rem,7vw,5.5rem)] leading-none font-bold"><CountUp to={a.students} /></p>
-            </div>
-          </Wipe>
-          <Wipe from="right" delay={0.2} className="md:col-span-1">
-            <div className="flex h-full min-h-44 flex-col justify-between rounded-[2rem] border-[3px] border-ink bg-violet p-6">
-              <span className="mono-label">Faculty (planned)</span>
-              <p className="font-display text-[clamp(3rem,6vw,4.5rem)] leading-none font-bold"><CountUp to={a.faculty} /></p>
-            </div>
-          </Wipe>
-          <Wipe delay={0.3} className="col-span-2 md:col-span-3">
+          <Wipe delay={0.1}>
             <div className="relative flex h-full min-h-44 items-center justify-between gap-4 overflow-hidden rounded-[2rem] border-[3px] border-ink bg-ink p-6 text-paper">
               <p className="font-display text-[clamp(2rem,4.5vw,3.6rem)] leading-[0.95] font-bold">
                 One <span className="text-lime">incredible</span>

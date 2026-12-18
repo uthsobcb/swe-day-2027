@@ -29,7 +29,7 @@ export const event: EventConfig = {
   date: "2027-01-27T08:00:00+06:00",
   timezone: "Asia/Dhaka",
   venue: null,
-  plannedAttendance: { students: 1500, faculty: 100, total: 1600 },
+  plannedAttendance: 4000,
   registration: {
     endpoint: process.env.NEXT_PUBLIC_REGISTRATION_ENDPOINT || null,
     deadline: null,

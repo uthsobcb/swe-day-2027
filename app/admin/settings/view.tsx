@@ -55,7 +55,7 @@ export function SettingsView() {
             {DEMO_MODE && <Row label="Date">{event.date ? fmtEventDate(event.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : pending}</Row>}
             <Row label="Timezone">{event.timezone}</Row>
             <Row label="Venue">{event.venue ? event.venue.name : pending}</Row>
-            <Row label="Planned attendance" note="Planning reference only, not a registration count or cap.">{event.plannedAttendance.students.toLocaleString()} students + {event.plannedAttendance.faculty} faculty = {PLANNED_CAPACITY.toLocaleString()}</Row>
+            <Row label="Planned attendance" note="Planning reference only, not a registration count or cap.">{PLANNED_CAPACITY.toLocaleString()} participants</Row>
             <Row label="Registration fee" note={`Per segment: ${event.registration.fees ? fmtBDT(event.registration.fees.perSegment) : "—"} per person (Project Showcase only once selected; Career & Networking, Cultural Performance and Live Band free).`}>{event.registration.fees ? `${fmtBDT(event.registration.fees.base.student)} students, alumni & guests · ${fmtBDT(event.registration.fees.base.faculty)} faculty` : pending}</Row>
             {DEMO_MODE && <Row label="Registration deadline">{event.registration.deadline ?? pending}</Row>}
             {DEMO_MODE && <Row label="Contact email">{event.contact.email ?? pending}</Row>}

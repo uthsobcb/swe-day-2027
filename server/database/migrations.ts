@@ -25,4 +25,11 @@ export const migrations: Migration[] = [
       await db.collection("segments").updateMany({ slug: "cultural-performance", feeMinorUnits: 20_000 }, { $set: { feeMinorUnits: 0 } });
     },
   },
+  {
+    id: "2026-12-18-planned-4000",
+    description: "event: planned attendance is 4,000 (only where it is still the original 1,600)",
+    async up(db) {
+      await db.collection("eventsettings").updateMany({ planningCapacityReference: 1600 }, { $set: { planningCapacityReference: 4000 } });
+    },
+  },
 ];

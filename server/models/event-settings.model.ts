@@ -18,7 +18,7 @@ const schema = new Schema(
     registrationEnabled: { type: Boolean, default: false },
     registrationOpensAt: { type: Date, default: null },
     registrationClosesAt: { type: Date, default: null },
-    /** Approved capacity. null until confirmed (the proposal's 1,600 is a planning reference only). */
+    /** Approved capacity. null until confirmed (the planned 4,000 is a planning reference only). */
     maximumParticipants: { type: Number, default: null },
     planningCapacityReference: { type: Number, default: null },
     /** Seats held by pending/confirmed registrations. Changed only with conditional atomic updates. */
