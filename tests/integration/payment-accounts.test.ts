@@ -13,7 +13,7 @@ const actor = (roles: Actor["roles"]): Actor => ({
   userId: "000000000000000000000009", name: "x", email: "x@example.com", primaryRole: roles[0] ?? "participant", accountStatus: "active", emailVerified: true, roles,
   grants: buildGrants(roles.map((role) => ({ role, segmentIds: [], checkpointIds: [], permissions: [] }))),
 });
-const bkash = { key: "bkash", provider: "bKash", accountType: "personal" as const, accountNumber: "01700-000000", accountName: "Test Treasurer", instructions: "Send Money", active: true };
+const bkash = { key: "bkash", provider: "bKash", accountType: "personal" as const, accountNumber: "01700-000000", accountName: "Test Treasurer", instructions: "Send Money", qrPayload: "00020101021153030505802BD6304ABCD", active: true };
 const nagad = { ...bkash, key: "nagad", provider: "Nagad", active: false };
 const profile = (n: number) => ({ fullName: `Payer ${n}`, studentId: `PAY-${n}-${Date.now()}`, university: "DIU", participantCategory: "student" as const });
 
@@ -33,13 +33,15 @@ describe("payment accounts", () => {
     await expect(savePaymentAccounts(actor(["financeManager"]), { paymentRequired: true, accounts: [nagad] }, "r")).rejects.toMatchObject({ status: 409 });
     const pub = await paymentOptions();
     expect(pub).toMatchObject({ paymentRequired: true, currency: "BDT" });
-    expect(pub.accounts).toEqual([{ key: "bkash", provider: "bKash", accountType: "personal", accountNumber: "01700-000000", accountName: "Test Treasurer", instructions: "Send Money" }]);
+    expect(pub.accounts).toEqual([{ key: "bkash", provider: "bKash", accountType: "personal", accountNumber: "01700-000000", accountName: "Test Treasurer", instructions: "Send Money", qrPayload: bkash.qrPayload }]);
     expect(await AuditLog.countDocuments({ action: "payment.accounts" })).toBe(1);
   });
 
   it("rejects duplicate keys and malformed numbers", () => {
     expect(paymentAccountsSchema.safeParse({ paymentRequired: false, accounts: [bkash, bkash] }).success).toBe(false);
     expect(paymentAccountsSchema.safeParse({ paymentRequired: false, accounts: [{ ...bkash, accountNumber: "<script>" }] }).success).toBe(false);
+    expect(paymentAccountsSchema.safeParse({ paymentRequired: false, accounts: [{ ...bkash, qrPayload: "https://evil.example" }] }).success).toBe(false);
+    expect(paymentAccountsSchema.safeParse({ paymentRequired: false, accounts: [{ ...bkash, qrPayload: "" }] }).success).toBe(true);
   });
 });
 

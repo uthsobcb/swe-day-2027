@@ -73,6 +73,9 @@ function Editor({ onClose }: { onClose: () => void }) {
               <Field label="Instructions" htmlFor={`pa-i-${i}`} className="sm:col-span-2" hint="Optional, e.g. “Send Money, use your registration reference as the note.”">
                 <textarea id={`pa-i-${i}`} rows={2} className={inputCls} value={r.instructions} maxLength={500} onChange={(e) => edit(i, { instructions: e.target.value })} />
               </Field>
+              <Field label="Bangla QR text" htmlFor={`pa-q-${i}`} className="sm:col-span-2" hint="Optional. Scan the QR with any QR reader and paste the text (starts with 000201). Payers see it as a QR code.">
+                <textarea id={`pa-q-${i}`} rows={2} className={inputCls} value={r.qrPayload ?? ""} maxLength={600} spellCheck={false} onChange={(e) => edit(i, { qrPayload: e.target.value })} />
+              </Field>
               <div className="flex items-center justify-between sm:col-span-2">
                 <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={r.active} onChange={(e) => edit(i, { active: e.target.checked })} className="size-4 accent-blue" /> Show to participants</label>
                 <Button size="xs" variant="ghost" icon={<Trash2 className="size-3.5" />} onClick={() => setRows(list.filter((_, j) => j !== i))}>Remove</Button>

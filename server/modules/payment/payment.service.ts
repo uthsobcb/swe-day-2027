@@ -50,13 +50,13 @@ export async function myPayments(participantId: Types.ObjectId) {
 
 /* ───────── where to pay ───────── */
 
-type Account = { key: string; provider: string; accountType: string; accountNumber: string; accountName: string; instructions: string; active: boolean };
-const accountsOf = (ev: { paymentAccounts?: unknown }) => ((ev.paymentAccounts ?? []) as Account[]).map(({ key, provider, accountType, accountNumber, accountName, instructions, active }) => ({ key, provider, accountType, accountNumber, accountName, instructions, active }));
+type Account = { key: string; provider: string; accountType: string; accountNumber: string; accountName: string; instructions: string; qrPayload?: string; active: boolean };
+const accountsOf = (ev: { paymentAccounts?: unknown }) => ((ev.paymentAccounts ?? []) as Account[]).map(({ key, provider, accountType, accountNumber, accountName, instructions, qrPayload, active }) => ({ key, provider, accountType, accountNumber, accountName, instructions, qrPayload: qrPayload ?? "", active }));
 
 /** Public: whether a fee is collected, and the active accounts to send it to. */
 export async function paymentOptions() {
   const ev = await currentEvent();
-  return { paymentRequired: !!ev.paymentRequired, currency: (ev.feeConfiguration as { currency?: string })?.currency ?? "BDT", accounts: accountsOf(ev).filter((a) => a.active).map(({ key, provider, accountType, accountNumber, accountName, instructions }) => ({ key, provider, accountType, accountNumber, accountName, instructions })) };
+  return { paymentRequired: !!ev.paymentRequired, currency: (ev.feeConfiguration as { currency?: string })?.currency ?? "BDT", accounts: accountsOf(ev).filter((a) => a.active).map(({ key, provider, accountType, accountNumber, accountName, instructions, qrPayload }) => ({ key, provider, accountType, accountNumber, accountName, instructions, qrPayload })) };
 }
 
 export async function paymentAccountsAdmin(actor: Actor | null) {

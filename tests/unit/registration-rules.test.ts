@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { stepIssues, type Registration } from "@/lib/registration";
 import { feeFor, registrationFee, windowOpen } from "@/server/modules/event/event.service";
 import { segmentEligible, segmentRegistrationOpen, TRANSITIONS } from "@/server/modules/registration/registration.service";
 import { findConflicts } from "@/server/modules/schedule/schedule.service";
 
 const now = new Date("2027-01-10T00:00:00Z");
 const ev = (fee: Record<string, number>) => ({ feeConfiguration: { byCategory: fee } }) as never;
+
+describe("pay now on the review step", () => {
+  const review = (payMethod: string, payTxn: string) => stepIssues(4, { payMethod, payTxn } as Registration).map((i) => i.field);
+  it("needs both for a reported payment, and treats a method alone as paying later", () => {
+    expect(review("", "")).toEqual([]);
+    expect(review("bKash", "")).toEqual([]);
+    expect(review("bKash", "9fk3l2xq7a")).toEqual([]);
+    expect(review("bKash", "abc")).toEqual(["payTxn"]);
+    expect(review("", "9FK3L2XQ7A")).toEqual(["payMethod"]);
+  });
+});
 
 describe("registration rules", () => {
   it("windows honour the switch and both timestamps", () => {

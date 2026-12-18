@@ -1808,6 +1808,12 @@
                           "type": "string",
                           "maxLength": 500
                         },
+                        "qrPayload": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 600,
+                          "pattern": "^(000201[\\x20-\\x7e]+6304[0-9A-F]{4})?$"
+                        },
                         "active": {
                           "default": true,
                           "type": "boolean"

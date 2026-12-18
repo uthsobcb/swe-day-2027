@@ -349,6 +349,8 @@ export type PaymentAccount = {
   accountNumber: string;
   accountName: string;
   instructions: string;
+  /** Text inside the account's Bangla QR, drawn as a QR code for payers. */
+  qrPayload?: string;
   active: boolean;
 };
 export type EventSettingsView = {

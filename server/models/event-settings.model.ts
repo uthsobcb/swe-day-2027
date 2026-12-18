@@ -37,6 +37,7 @@ const schema = new Schema(
         accountNumber: { type: String, required: true, maxlength: 40 },
         accountName: { type: String, default: "", maxlength: 80 },
         instructions: { type: String, default: "", maxlength: 500 },
+        qrPayload: { type: String, default: "", maxlength: 600 },
         active: { type: Boolean, default: true },
         _id: false,
       }],

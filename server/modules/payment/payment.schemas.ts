@@ -13,6 +13,8 @@ export const paymentAccountSchema = z.strictObject({
   accountNumber: z.string().trim().regex(/^[0-9A-Za-z +-]{5,40}$/, "Use digits, letters, spaces or dashes (5–40)."),
   accountName: z.string().trim().max(80).default(""),
   instructions: z.string().trim().max(500).default(""),
+  /** Text inside the account's Bangla QR (EMVCo format: starts 000201, ends with a 6304 checksum). Drawn as a QR for payers. */
+  qrPayload: z.string().trim().max(600).regex(/^(000201[\x20-\x7e]+6304[0-9A-F]{4})?$/, "Paste the full text of a Bangla QR code.").default(""),
   active: z.boolean().default(true),
 });
 export const paymentAccountsSchema = z.strictObject({

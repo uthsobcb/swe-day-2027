@@ -13,7 +13,7 @@ import { categories, registrationSchema, stepFields, stepIssues, type Registrati
 import { accentFg, accentHex, cn } from "@/lib/accent";
 import { SegmentArt } from "@/components/illustrations/SegmentArt";
 import { Announce } from "@/components/ui/primitives";
-import { AccountList, EvidenceFields } from "@/components/payment/PayFields";
+import { Checkout } from "@/components/payment/Checkout";
 import { useServiceQuery } from "@/hooks/use-service";
 import { api, ServiceError } from "@/services";
 import { useDemoStore } from "@/stores/demo-store";
@@ -65,7 +65,7 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
       terms: false as unknown as true, privacy: false as unknown as true, simulatePayment: true, payMethod: "", payTxn: "",
     },
   });
-  const { register, formState: { errors, isSubmitting }, setValue, setError, trigger, handleSubmit, control, getValues } = form;
+  const { register, formState: { errors, isSubmitting }, setValue, setError, clearErrors, trigger, handleSubmit, control, getValues } = form;
   const v = useWatch({ control }) as Registration;
   const chosen = v.segments ?? [];
   const payOptions = useServiceQuery(() => api.getPaymentOptions(), []);
@@ -95,6 +95,12 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
 
   const onSubmit = handleSubmit(async (data) => {
     setSubmitError(null);
+    const issues = stepIssues(4, data);
+    if (issues.length) {
+      issues.forEach((i) => setError(i.field, { message: i.message }));
+      document.querySelector<HTMLInputElement>("input[name=transactionId]")?.focus();
+      return;
+    }
     try {
       const { participant, ticket } = await api.registerParticipant({
         fullName: data.fullName, studentId: data.studentId || "—", email: data.email, phone: data.phone, department: data.department, university: data.university,
@@ -290,20 +296,17 @@ export function RegisterFlow({ preselect }: { preselect?: string }) {
                   {!payable && <Announce>Payment details will be announced</Announce>}
                 </div>
                 {payable && fees && (
-                  <div className="mt-5 space-y-4 border-t-2 border-dashed border-ink/30 pt-5">
-                    <div>
-                      <p className="font-display text-lg font-bold">Pay now (optional)</p>
-                      <p className="text-sm text-ink/70">Send ৳{fees.total} to one of these, then enter the transaction ID from your receipt. You can also pay later from your portal. Organizers verify every payment before your ticket is issued.</p>
-                    </div>
-                    <AccountList accounts={payOptions.data!.accounts} />
-                    <EvidenceFields
+                  <div className="mt-5">
+                    <Checkout
                       accounts={payOptions.data!.accounts}
+                      amount={fees.total}
+                      summary="Registration fee"
                       method={v.payMethod ?? ""}
                       txn={v.payTxn ?? ""}
-                      onMethod={(x) => setValue("payMethod", x, { shouldValidate: false })}
-                      onTxn={(x) => setValue("payTxn", x, { shouldValidate: false })}
+                      onMethod={(x) => { setValue("payMethod", x); clearErrors("payMethod"); }}
+                      onTxn={(x) => { setValue("payTxn", x); clearErrors("payTxn"); }}
                       errors={{ method: errors.payMethod?.message, txn: errors.payTxn?.message }}
-                      inputClass={cn(inputBase, "border-ink")}
+                      footer={<p className="border-t border-ink/10 pt-4 text-sm text-ink/70"><strong>Want to pay later?</strong> Leave the transaction ID empty and pay from your portal. Organizers check every payment before your ticket is issued.</p>}
                     />
                   </div>
                 )}
