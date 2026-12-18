@@ -32,8 +32,10 @@ services:
       default: {aliases: [sweday-app]}
       traefik: {}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/readiness').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-      interval: 30s
+      # deploy.sh creates /tmp/drain to take a container out of rotation before stopping it.
+      test: ["CMD-SHELL", "[ ! -e /tmp/drain ] && node -e \"fetch('http://127.0.0.1:3000/api/v1/health/readiness').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))\""]
+      interval: 10s
+      retries: 3
       start_period: 30s
     labels:
       traefik.enable: "true"
@@ -43,7 +45,10 @@ services:
       traefik.http.routers.sweday.entrypoints: https
       traefik.http.routers.sweday.tls.certresolver: letsencrypt
       traefik.http.routers.sweday.service: sweday
-      traefik.http.routers.sweday.middlewares: sweday-gzip
+      traefik.http.routers.sweday.middlewares: sweday-gzip,sweday-retry
+      # During a rollout: a request that can't connect to the stopping container goes to the new one.
+      traefik.http.middlewares.sweday-retry.retry.attempts: "4"
+      traefik.http.middlewares.sweday-retry.retry.initialinterval: 100ms
       traefik.http.middlewares.sweday-gzip.compress: "true"
       traefik.http.routers.sweday-http.rule: Host(`${DOMAIN}`) || Host(`www.${DOMAIN}`)
       traefik.http.routers.sweday-http.entrypoints: http

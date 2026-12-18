@@ -10,4 +10,5 @@ ENV NEXT_PUBLIC_DEMO_MODE=false
 RUN npm run build
 ENV NODE_ENV=production PORT=3000
 EXPOSE 3000
-CMD ["npm", "start"]
+# Not through npm: next must get SIGTERM itself to finish open requests and exit at once.
+CMD ["node_modules/.bin/next", "start"]
